@@ -1,0 +1,199 @@
+package ol1v3.wayfarermap.client.render;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import ol1v3.wayfarermap.WayfarerMap;
+import ol1v3.wayfarermap.client.ClientMap;
+import ol1v3.wayfarermap.client.palette.BiomePalette;
+import ol1v3.wayfarermap.client.palette.Palettes;
+import ol1v3.wayfarermap.data.ChunkKey;
+import ol1v3.wayfarermap.data.ChunkSummary;
+
+/**
+ * Painted region textures: painted on a worker thread when first seen or when their chunks change, uploaded on the
+ * render thread, the least recently drawn ones freed beyond a budget. The old texture stays on screen until the new
+ * painting is ready, so the map never flickers.
+ */
+public final class RegionCache {
+    public static final class Region {
+        public final int rx, rz;
+        GpuImage paint, mask;
+        boolean dirty = true;
+        boolean painting;
+        int stamp;
+
+        Region(int rx, int rz) {
+            this.rx = rx;
+            this.rz = rz;
+        }
+
+        public com.mojang.renderpearl.api.textures.GpuTextureView paintView() {
+            return paint.view;
+        }
+
+        public com.mojang.renderpearl.api.textures.GpuTextureView maskView() {
+            return mask.view;
+        }
+
+        public boolean ready() {
+            return paint != null;
+        }
+
+        void close() {
+            if (paint != null) paint.close();
+            if (mask != null) mask.close();
+            paint = mask = null;
+        }
+    }
+
+    private static final int BUDGET = 160;
+    private static final int MAX_JOBS = 2;
+    private static final Long2ObjectLinkedOpenHashMap<Region> REGIONS = new Long2ObjectLinkedOpenHashMap<>();
+    private static final LongOpenHashSet EXISTING = new LongOpenHashSet();
+    private static final ConcurrentLinkedQueue<RegionPainter.Result> DONE = new ConcurrentLinkedQueue<>();
+    private static final ExecutorService WORKERS = Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "Wayfarer Map painter");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY + 1);
+        return t;
+    });
+    private static final java.util.concurrent.atomic.AtomicInteger JOBS = new java.util.concurrent.atomic.AtomicInteger();
+    private static int generation;
+    private static int frame;
+
+    private RegionCache() {
+    }
+
+    public static GpuSampler paintSampler() {
+        return RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, true);
+    }
+
+    public static GpuSampler maskSampler() {
+        return RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+    }
+
+    /** Called for every chunk that arrives: the regions that show it (its own and, near a border, the next) repaint. */
+    public static void chunkChanged(int chunkX, int chunkZ) {
+        int n = RegionPainter.REGION_CHUNKS, m = RegionPainter.MARGIN;
+        int rx0 = Math.floorDiv(chunkX - m, n), rx1 = Math.floorDiv(chunkX + m, n);
+        int rz0 = Math.floorDiv(chunkZ - m, n), rz1 = Math.floorDiv(chunkZ + m, n);
+        for (int rz = rz0; rz <= rz1; rz++) {
+            for (int rx = rx0; rx <= rx1; rx++) {
+                long key = ChunkKey.of(rx, rz);
+                EXISTING.add(key);
+                Region r = REGIONS.get(key);
+                if (r != null) r.dirty = true;
+            }
+        }
+    }
+
+    /** Whether any chunk near this region is explored. */
+    public static boolean exists(int rx, int rz) {
+        return EXISTING.contains(ChunkKey.of(rx, rz));
+    }
+
+    public static void clear() {
+        for (Region r : REGIONS.values()) r.close();
+        REGIONS.clear();
+        EXISTING.clear();
+        DONE.clear();
+        generation++;
+        for (long key : ClientMap.CHUNKS.keySet()) chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
+    }
+
+    /** Palettes changed (a resource pack): repaint everything, keeping the old pictures until then. */
+    public static void repaintAll() {
+        for (Region r : REGIONS.values()) r.dirty = true;
+    }
+
+    /** Once per frame before drawing: uploads finished paintings. */
+    public static void beginFrame() {
+        frame++;
+        RegionPainter.Result result;
+        int uploads = 0;
+        while (uploads < 4 && (result = DONE.poll()) != null) {
+            Region r = REGIONS.get(ChunkKey.of(result.rx(), result.rz()));
+            if (r == null) continue;
+            r.painting = false;
+            if (result.paint() == null) continue;
+            try {
+                if (r.paint == null) {
+                    r.paint = new GpuImage("wayfarer_map region " + r.rx + "," + r.rz, RegionPainter.REGION_BLOCKS, 6);
+                    r.mask = new GpuImage("wayfarer_map mask " + r.rx + "," + r.rz, RegionPainter.MASK, 1);
+                }
+                r.paint.upload(result.paint());
+                r.mask.upload(result.mask());
+            } catch (Exception e) {
+                WayfarerMap.LOG.error("Could not upload map region {},{}", r.rx, r.rz, e);
+            }
+            uploads++;
+        }
+    }
+
+    /** The region to draw this frame (null when nothing near it is explored); starts painting it when needed. */
+    public static Region get(int rx, int rz) {
+        long key = ChunkKey.of(rx, rz);
+        if (!EXISTING.contains(key)) return null;
+        Region r = REGIONS.getAndMoveToLast(key);
+        if (r == null) {
+            r = new Region(rx, rz);
+            REGIONS.putAndMoveToLast(key, r);
+            evict();
+        }
+        r.stamp = frame;
+        if (r.dirty && !r.painting && JOBS.get() < MAX_JOBS) schedule(r);
+        return r;
+    }
+
+    private static void schedule(Region r) {
+        r.dirty = false;
+        r.painting = true;
+        JOBS.incrementAndGet();
+        int g = RegionPainter.GRID;
+        ChunkSummary[] chunks = new ChunkSummary[g * g];
+        BiomePalette[] palettes = new BiomePalette[g * g];
+        int baseX = r.rx * RegionPainter.REGION_CHUNKS - RegionPainter.MARGIN;
+        int baseZ = r.rz * RegionPainter.REGION_CHUNKS - RegionPainter.MARGIN;
+        for (int z = 0; z < g; z++) {
+            for (int x = 0; x < g; x++) {
+                ChunkSummary c = ClientMap.chunk(baseX + x, baseZ + z);
+                chunks[x + z * g] = c;
+                if (c != null) palettes[x + z * g] = Palettes.get(c.biome);
+            }
+        }
+        RegionPainter.Snapshot snapshot = new RegionPainter.Snapshot(r.rx, r.rz, ClientMap.minY, chunks, palettes);
+        int gen = generation;
+        WORKERS.execute(() -> {
+            RegionPainter.Result result;
+            try {
+                result = RegionPainter.paint(snapshot);
+            } catch (Throwable t) {
+                WayfarerMap.LOG.error("Could not paint map region {},{}", snapshot.rx(), snapshot.rz(), t);
+                result = new RegionPainter.Result(snapshot.rx(), snapshot.rz(), null, null);
+            }
+            JOBS.decrementAndGet();
+            if (gen == generation) DONE.add(result);
+        });
+    }
+
+    private static void evict() {
+        while (REGIONS.size() > BUDGET) {
+            Region oldest = REGIONS.get(REGIONS.firstLongKey());
+            if (oldest.stamp == frame || oldest.painting) break;
+            REGIONS.removeFirst().close();
+        }
+    }
+
+    /** How many regions are still waiting to be painted (for the playtest and the loading hint). */
+    public static int pending() {
+        int n = JOBS.get();
+        for (Region r : REGIONS.values()) if (r.dirty) n++;
+        return n;
+    }
+}

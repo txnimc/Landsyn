@@ -16,6 +16,7 @@
   "mixins": ["wayfarer_map.mixins.json"],
   "depends": {
     "fabricloader": ">=${fabric_loader}",
+    "fabric-api": "*",
     "minecraft": "${mc_range}",
     "java": ">=${java}"
   }

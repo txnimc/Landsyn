@@ -18,6 +18,7 @@ public final class WayfarerMap {
 
     public static void init(Platform platform) {
         Platform.set(platform);
+        MapConfig.load(platform.configDir());
         LOG.info("{} loaded on {}", NAME, platform.loader());
     }
 }

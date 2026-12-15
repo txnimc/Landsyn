@@ -1,0 +1,116 @@
+# Map screen look test: explores a normal-terrain world (dev/playtest/terrain_world.py turns the flat test world
+# into one first), then opens the map at a few zooms for screenshots.
+
+hud off
+cmd time set 6000
+cmd weather clear
+[>=1.21.11] cmd gamerule advance_time false
+cmd gamemode creative @a
+java map_server_ready
+cmd tp @a -320 230 -192
+wait 22
+cmd tp @a -224 230 -192
+wait 22
+cmd tp @a -128 230 -192
+wait 22
+cmd tp @a -32 230 -192
+wait 22
+cmd tp @a 64 230 -192
+wait 22
+cmd tp @a 160 230 -192
+wait 22
+cmd tp @a 256 230 -192
+wait 22
+cmd tp @a 256 230 -96
+wait 22
+cmd tp @a 160 230 -96
+wait 22
+cmd tp @a 64 230 -96
+wait 22
+cmd tp @a -32 230 -96
+wait 22
+cmd tp @a -128 230 -96
+wait 22
+cmd tp @a -224 230 -96
+wait 22
+cmd tp @a -320 230 -96
+wait 22
+cmd tp @a -320 230 0
+wait 22
+cmd tp @a -224 230 0
+wait 22
+cmd tp @a -128 230 0
+wait 22
+cmd tp @a -32 230 0
+wait 22
+cmd tp @a 64 230 0
+wait 22
+cmd tp @a 160 230 0
+wait 22
+cmd tp @a 256 230 0
+wait 22
+cmd tp @a 256 230 96
+wait 22
+cmd tp @a 160 230 96
+wait 22
+cmd tp @a 64 230 96
+wait 22
+cmd tp @a -32 230 96
+wait 22
+cmd tp @a -128 230 96
+wait 22
+cmd tp @a -224 230 96
+wait 22
+cmd tp @a -320 230 96
+wait 22
+cmd tp @a -320 230 192
+wait 22
+cmd tp @a -224 230 192
+wait 22
+cmd tp @a -128 230 192
+wait 22
+cmd tp @a -32 230 192
+wait 22
+cmd tp @a 64 230 192
+wait 22
+cmd tp @a 160 230 192
+wait 22
+cmd tp @a 256 230 192
+wait 22
+cmd tp @a 384 230 192
+wait 22
+cmd tp @a 448 230 208
+wait 22
+cmd tp @a 512 230 224
+wait 22
+cmd tp @a 576 230 240
+wait 22
+cmd tp @a 640 230 256
+wait 22
+cmd tp @a 704 230 272
+wait 22
+cmd tp @a 768 230 288
+wait 22
+cmd tp @a 832 230 304
+wait 22
+cmd tp @a 896 230 320
+wait 22
+wait 40
+java map_has_chunks 400
+java add_test_markers
+wait 20
+java open_map 0 40 1.1
+wait 160
+java map_painted
+shot map_overview
+java open_map -60 0 0.5
+wait 120
+java map_painted
+shot map_close
+java open_map 250 80 2.2
+wait 140
+java map_painted
+shot map_far
+close
+wait 5
+screen map_closed none

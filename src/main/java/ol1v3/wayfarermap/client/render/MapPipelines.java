@@ -1,0 +1,37 @@
+package ol1v3.wayfarermap.client.render;
+
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.resources.Identifier;
+import ol1v3.wayfarermap.WayfarerMap;
+
+/** The map's two GUI pipelines: the paper, and the painted land over it (with water, clouds and the fog's edge). */
+public final class MapPipelines {
+    public static final GuiPipeline PAPER = GuiPipeline.of(() -> build("paper"));
+    public static final GuiPipeline TERRAIN = GuiPipeline.of(() -> build("terrain"));
+
+    private MapPipelines() {
+    }
+
+    private static RenderPipeline build(String name) {
+        Identifier vertex = Identifier.fromNamespaceAndPath(WayfarerMap.MOD_ID, "core/map");
+        Identifier fragment = Identifier.fromNamespaceAndPath(WayfarerMap.MOD_ID, "core/map_" + name);
+        return RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+            .withLocation(Identifier.fromNamespaceAndPath(WayfarerMap.MOD_ID, "pipeline/map_" + name))
+            .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+            .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+            .withVertexShader(vertex)
+            .withFragmentShader(fragment)
+            .withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .build();
+    }
+}

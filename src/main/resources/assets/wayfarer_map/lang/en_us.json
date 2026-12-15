@@ -1,3 +1,12 @@
 {
-  "wayfarer_map.name": "Wayfarer Map"
+  "key.wayfarer_map.open": "Open Map",
+  "wayfarer_map.title": "Map",
+  "wayfarer_map.visible": "Visible to other players",
+  "wayfarer_map.hint.add": "Double-click: Add pin",
+  "wayfarer_map.hint.remove": "Right-click: Remove pin",
+  "wayfarer_map.pin_name": "Name this place",
+  "wayfarer_map.unmappable": "The stars are hidden here. You cannot chart this place.",
+  "wayfarer_map.no_server": "This world keeps no map.",
+  "wayfarer_map.table.merged": "You add %s places to the table's charts and learn %s from them.",
+  "wayfarer_map.table.nothing": "The table's charts hold nothing you do not already know."
 }
