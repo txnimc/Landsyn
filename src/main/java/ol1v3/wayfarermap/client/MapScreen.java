@@ -31,7 +31,9 @@ import org.joml.Matrix3x2f;
 /** The map: a sheet of parchment over the game, painted where you have been. */
 public class MapScreen extends Screen {
     private static final float MIN_ZOOM = 0.5f, MAX_ZOOM = 16f;
-    private static final int MARGIN = 10;
+    private static final int MARGIN = 0;
+    /** Opening: a short fade, and a zoom out to the remembered zoom around where you stand. */
+    private static final float FADE_MS = 50f, OPEN_MS = 420f, OPEN_START = 0.6f;
     private static final int TEXT = 0xFFF2EBDD;
     private static final int TEXT_DIM = 0xCCE8DFCC;
 
@@ -41,6 +43,11 @@ public class MapScreen extends Screen {
 
     private double centerX, centerZ;
     private float zoom = lastZoom;
+    /** The zoom on screen: zoom, except while the opening animation runs. */
+    private float view = lastZoom * OPEN_START;
+    private long openedAt = System.nanoTime();
+    private boolean opening = true;
+    private float alpha;
     private boolean dragged;
     private EditBox nameBox;
     private int pendingX, pendingZ;
@@ -96,19 +103,19 @@ public class MapScreen extends Screen {
     }
 
     private float screenX(double worldX) {
-        return (float) (midX() + (worldX - centerX) / zoom);
+        return (float) (midX() + (worldX - centerX) / view);
     }
 
     private float screenY(double worldZ) {
-        return (float) (midY() + (worldZ - centerZ) / zoom);
+        return (float) (midY() + (worldZ - centerZ) / view);
     }
 
     private double worldX(double sx) {
-        return centerX + (sx - midX()) * zoom;
+        return centerX + (sx - midX()) * view;
     }
 
     private double worldZ(double sy) {
-        return centerZ + (sy - midY()) * zoom;
+        return centerZ + (sy - midY()) * view;
     }
 
     private boolean inPanel(double x, double y) {
@@ -117,28 +124,48 @@ public class MapScreen extends Screen {
 
     // ---- drawing ----
 
+    private void animate() {
+        float ms = (System.nanoTime() - openedAt) / 1_000_000f;
+        alpha = Math.clamp(ms / FADE_MS, 0f, 1f);
+        if (opening && ms < OPEN_MS) {
+            float t = ms / OPEN_MS;
+            float ease = 1 - (1 - t) * (1 - t) * (1 - t); // ease out (cubic)
+            view = zoom * (OPEN_START + (1 - OPEN_START) * ease);
+        } else {
+            stopOpening();
+        }
+    }
+
+    /** Any pan or zoom by the player ends the opening animation where it is. */
+    private void stopOpening() {
+        opening = false;
+        view = zoom;
+    }
+
+    private int fade(int argb) {
+        int a = Math.round(((argb >>> 24) & 255) * alpha);
+        return (a << 24) | (argb & 0xFFFFFF);
+    }
+
     @Override
     public void extractBackground(GuiGraphicsExtractor g) {
-        g.fill(0, 0, width, height, 0x99000000);
+        animate();
+        g.fill(0, 0, width, height, fade(0x99000000));
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g) {
+        animate();
         RegionCache.beginFrame();
         ScreenRectangle panel = panel();
         Matrix3x2f pose = new Matrix3x2f(g.pose());
-
-        // frame
-        g.fill(left() - 4, top() - 4, right() + 4, bottom() + 4, 0xFF20150d);
-        g.fill(left() - 2, top() - 2, right() + 2, bottom() + 2, 0xFF5a4128);
-        g.fill(left() - 1, top() - 1, right() + 1, bottom() + 1, 0xFF2b1d12);
 
         GpuImage noise = ProceduralTextures.noise();
         TextureSetup paperTextures = new TextureSetup(noise.view, noise.view, noise.view,
             ProceduralTextures.repeat(), ProceduralTextures.repeat(), ProceduralTextures.repeat());
         float u0 = (float) (worldX(left()) / RegionPainter.REGION_BLOCKS), u1 = (float) (worldX(right()) / RegionPainter.REGION_BLOCKS);
         float v0 = (float) (worldZ(top()) / RegionPainter.REGION_BLOCKS), v1 = (float) (worldZ(bottom()) / RegionPainter.REGION_BLOCKS);
-        submit(g, MapQuad.of(MapPipelines.PAPER, paperTextures, pose, left(), top(), right(), bottom(), u0, v0, u1, v1, 0, 255, panel));
+        submit(g, MapQuad.of(MapPipelines.PAPER, paperTextures, pose, left(), top(), right(), bottom(), u0, v0, u1, v1, 0, Math.round(255 * alpha), panel));
 
         if (ClientMap.mappable) drawRegions(g, pose, panel, noise);
 
@@ -162,7 +189,7 @@ public class MapScreen extends Screen {
                     RegionCache.paintSampler(), RegionCache.maskSampler(), ProceduralTextures.repeat());
                 float x0 = screenX((double) rx * size), x1 = screenX((double) (rx + 1) * size);
                 float y0 = screenY((double) rz * size), y1 = screenY((double) (rz + 1) * size);
-                submit(g, MapQuad.of(MapPipelines.TERRAIN, textures, pose, x0, y0, x1, y1, rx, rz, rx + 1, rz + 1, 0, 255, panel));
+                submit(g, MapQuad.of(MapPipelines.TERRAIN, textures, pose, x0, y0, x1, y1, rx, rz, rx + 1, rz + 1, 0, Math.round(255 * alpha), panel));
             }
         }
     }
@@ -200,8 +227,8 @@ public class MapScreen extends Screen {
         g.pose().translate(x, y);
         if (rotation != 0) g.pose().rotate(rotation * Mth.DEG_TO_RAD);
         int half = size / 2;
-        g.blit(GuiPipeline.TEXTURED, texture, -half + 1, -half + 1, 0, 0, size, size, 64, 64, 64, 64, 0x70000000);
-        g.blit(GuiPipeline.TEXTURED, texture, -half, -half, 0, 0, size, size, 64, 64, 64, 64, color);
+        g.blit(GuiPipeline.TEXTURED, texture, -half + 1, -half + 1, 0, 0, size, size, 64, 64, 64, 64, fade(0x70000000));
+        g.blit(GuiPipeline.TEXTURED, texture, -half, -half, 0, 0, size, size, 64, 64, 64, 64, fade(color));
         g.pose().popMatrix();
     }
 
@@ -210,7 +237,7 @@ public class MapScreen extends Screen {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(0.75f, 0.75f);
-        g.text(font, text, -w / 2, 0, TEXT, true);
+        g.text(font, text, -w / 2, 0, fade(TEXT), true);
         g.pose().popMatrix();
     }
 
@@ -221,7 +248,7 @@ public class MapScreen extends Screen {
         Component biome = biomeName(inPanel(mx, my) ? worldX(mx) : centerOfPlayerX(), inPanel(mx, my) ? worldZ(my) : centerOfPlayerZ());
         if (biome != null) {
             int w = font.width(biome);
-            g.text(font, biome, right() - 10 - w, top() + 9, TEXT, true);
+            g.text(font, biome, right() - 10 - w, top() + 9, fade(TEXT), true);
         }
 
         if (!ClientMap.mappable) {
@@ -236,27 +263,27 @@ public class MapScreen extends Screen {
         for (int i = 0; i < types.length; i++) {
             int y = py + i * 20;
             boolean selected = i == selectedPin;
-            if (selected) g.fill(px - 3, y - 3, px + 17, y + 17, 0x55000000);
+            if (selected) g.fill(px - 3, y - 3, px + 17, y + 17, fade(0x55000000));
             boolean hover = mx >= px - 3 && mx < px + 17 && my >= y - 3 && my < y + 17;
             int color = selected ? 0xFFFFFFFF : hover ? 0xEEFFFFFF : 0xAAFFFFFF;
-            g.blit(GuiPipeline.TEXTURED, pinTexture(types[i]), px + 1, y + 1, 0, 0, 14, 14, 64, 64, 64, 64, 0x60000000);
-            g.blit(GuiPipeline.TEXTURED, pinTexture(types[i]), px, y, 0, 0, 14, 14, 64, 64, 64, 64, color);
+            g.blit(GuiPipeline.TEXTURED, pinTexture(types[i]), px + 1, y + 1, 0, 0, 14, 14, 64, 64, 64, 64, fade(0x60000000));
+            g.blit(GuiPipeline.TEXTURED, pinTexture(types[i]), px, y, 0, 0, 14, 14, 64, 64, 64, 64, fade(color));
         }
 
         // hints, bottom left
         int hy = bottom() - 12;
-        g.text(font, Component.translatable("wayfarer_map.hint.remove"), left() + 10, hy, TEXT_DIM, true);
-        g.text(font, Component.translatable("wayfarer_map.hint.add"), left() + 10, hy - 11, TEXT_DIM, true);
+        g.text(font, Component.translatable("wayfarer_map.hint.remove"), left() + 10, hy, fade(TEXT_DIM), true);
+        g.text(font, Component.translatable("wayfarer_map.hint.add"), left() + 10, hy - 11, fade(TEXT_DIM), true);
 
         // visible to other players, bottom right
         if (ClientMap.serverHasMod && ClientMap.sharingAllowed) {
             Component text = Component.translatable("wayfarer_map.visible");
             int w = font.width(text);
             int bx = right() - 10 - w - 14, by = bottom() - 13;
-            g.fill(bx, by, bx + 9, by + 9, 0xFFE8DFCC);
-            g.fill(bx + 1, by + 1, bx + 8, by + 8, 0xFF3a2a1c);
-            if (ClientMap.visibleToOthers) g.fill(bx + 2, by + 2, bx + 7, by + 7, 0xFFE8DFCC);
-            g.text(font, text, bx + 14, by + 1, TEXT, true);
+            g.fill(bx, by, bx + 9, by + 9, fade(0xFFE8DFCC));
+            g.fill(bx + 1, by + 1, bx + 8, by + 8, fade(0xFF3a2a1c));
+            if (ClientMap.visibleToOthers) g.fill(bx + 2, by + 2, bx + 7, by + 7, fade(0xFFE8DFCC));
+            g.text(font, text, bx + 14, by + 1, fade(TEXT), true);
         }
 
         if (nameBox != null) {
@@ -266,7 +293,7 @@ public class MapScreen extends Screen {
     }
 
     private void centered(GuiGraphicsExtractor g, Component text, float y) {
-        g.text(font, text, (int) (midX() - font.width(text) / 2f), (int) y, TEXT, true);
+        g.text(font, text, (int) (midX() - font.width(text) / 2f), (int) y, fade(TEXT), true);
     }
 
     private double centerOfPlayerX() {
@@ -399,6 +426,7 @@ public class MapScreen extends Screen {
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (nameBox != null && nameBox.isFocused() && nameBox.isMouseOver(event.x(), event.y())) return super.mouseDragged(event, dx, dy);
         if (event.isLeftMouse() || event.isMiddleMouse()) {
+            stopOpening();
             centerX -= dx * zoom;
             centerZ -= dy * zoom;
             dragged = true;
@@ -410,8 +438,10 @@ public class MapScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
         if (scrollY == 0) return false;
+        stopOpening();
         double wx = worldX(mx), wz = worldZ(my);
         zoom = Math.clamp(zoom * (float) Math.pow(0.82, scrollY), MIN_ZOOM, MAX_ZOOM);
+        view = zoom;
         // keep the spot under the cursor where it is
         centerX = wx - (mx - midX()) * zoom;
         centerZ = wz - (my - midY()) * zoom;
@@ -448,6 +478,7 @@ public class MapScreen extends Screen {
         this.centerX = x;
         this.centerZ = z;
         this.zoom = Math.clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+        stopOpening();
     }
 
     public static List<String> debugState() {
