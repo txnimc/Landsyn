@@ -28,3 +28,13 @@ val t = extra["target"] as ModTarget
 //         t.modConfiguration("implementation")("net.fabricmc.fabric-api:fabric-api:${t.prop("deps.fabric_api")}")
 //     }
 // }
+
+// The lowest Fabric API each Fabric target accepts (deps.fabric_api_min in its gradle.properties); "*" without one
+t.optional("deps.fabric_api_min")?.let { min ->
+    tasks.named<ProcessResources>("processResources") {
+        inputs.property("fabric_api_min", min)
+        filesMatching("fabric.mod.json") {
+            filter { line -> line.replace("\"fabric-api\": \"*\"", "\"fabric-api\": \">=$min\"") }
+        }
+    }
+}
