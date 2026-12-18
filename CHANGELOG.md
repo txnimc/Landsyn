@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- Zoom in and the land rises into painted relief; zoom further and you dive through the clouds back into the game.
+- The map follows the weather and the time of day.
+- Structures you walk into are sketched in ink; distant land is sketched in pencil.
+- Traders and villagers tell you rumours of places.
+- Handwritten notes, pins you can cross off, and pings for players who share their position.
+- Markers for your last death and the boat or mount you left behind.
+- Compass rose, scale bar, sea creatures, birds, chimney smoke and sounds.
+- Press P to save the whole map as a picture.
+
 ## 0.1.0
 
 - First version.
