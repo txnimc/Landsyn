@@ -1,0 +1,110 @@
+# Mountains, a village walked into, a wreck, a lookout, a boat and a death (same terrain world as map.txt).
+
+hud off
+cmd time set 6000
+cmd weather clear
+[>=1.21.11] cmd gamerule advance_time false
+cmd gamemode creative @a
+java map_server_ready
+cmd tp @a -100 230 -900
+wait 22
+cmd tp @a 0 230 -900
+wait 22
+cmd tp @a 100 230 -900
+wait 22
+cmd tp @a 200 230 -900
+wait 22
+cmd tp @a -100 230 -800
+wait 22
+cmd tp @a 0 230 -800
+wait 22
+cmd tp @a 100 230 -800
+wait 22
+cmd tp @a 200 230 -800
+wait 22
+cmd tp @a -100 230 -700
+wait 22
+cmd tp @a 0 230 -700
+wait 22
+cmd tp @a 100 230 -700
+wait 22
+cmd tp @a 200 230 -700
+wait 22
+cmd tp @a -100 230 -600
+wait 22
+cmd tp @a 0 230 -600
+wait 22
+cmd tp @a 100 230 -600
+wait 22
+cmd tp @a 200 230 -600
+wait 22
+cmd tp @a 300 230 -560
+wait 22
+cmd tp @a 400 230 -460
+wait 22
+cmd tp @a 500 230 -360
+wait 22
+cmd tp @a 600 230 -240
+wait 22
+cmd tp @a 700 230 -240
+wait 22
+cmd tp @a 600 230 -140
+wait 22
+cmd execute as @p positioned 608 100 -240 run spreadplayers 608 -240 0 6 false @s
+wait 60
+java map_marker structure yes
+java map_here 0.7
+wait 200
+java map_painted
+shot village_map
+java open_map 64 -700 0.4
+wait 200
+java map_painted
+shot mountains
+java open_map 40 -640 0.9
+wait 60
+shot mountains_rising
+java open_map 40 -640 1.6
+wait 60
+shot mountains_flat
+close
+wait 40
+java dive 0.12
+wait 10
+shot sight_shoulder
+java dive 0.55
+wait 60
+shot sight_parting
+java dive 0.62
+wait 10
+shot sight_relief
+java dive 0.75
+wait 10
+shot sight_settling
+close
+wait 60
+# a boat left behind, then a death
+cmd tp @a -192 63 208
+wait 40
+cmd execute as @p at @s run summon minecraft:oak_boat ~ ~1 ~ {Tags:["b"]}
+cmd ride @p mount @e[tag=b,limit=1]
+wait 30
+java map_marker mooring no
+cmd ride @p dismount
+wait 10
+cmd tp @a -150 120 150
+wait 30
+java map_marker mooring yes
+cmd gamerule immediate_respawn true
+cmd gamemode survival @a
+cmd kill @p
+wait 60
+cmd gamemode creative @a
+java map_marker grave yes
+java open_map -180 190 0.9
+wait 160
+shot left_behind
+cmd tp @a -150 120 150
+wait 40
+java map_marker grave no
+close

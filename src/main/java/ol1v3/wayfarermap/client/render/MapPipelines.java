@@ -32,6 +32,7 @@ public final class MapPipelines {
             .withFragmentShader(fragment)
             .withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
             .withVertexBinding(0, DefaultVertexFormat.ENTITY)
+            .withCull(false) // the far side of a ridge closes the gaps along it
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .build();

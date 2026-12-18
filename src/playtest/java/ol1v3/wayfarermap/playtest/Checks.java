@@ -132,6 +132,8 @@ public final class Checks implements CheckSet {
         });
 
         ol1v3.comparator.api.Checks.register("map_export", () -> {
+            java.io.File[] old = new java.io.File(Minecraft.getInstance().gameDirectory, "screenshots").listFiles((d, n) -> n.startsWith("map_"));
+            if (old != null) for (java.io.File file : old) file.delete();
             MapExport.start();
             return ol1v3.comparator.api.Checks.result(true, "saving the map");
         });

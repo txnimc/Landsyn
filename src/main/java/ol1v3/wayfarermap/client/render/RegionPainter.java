@@ -29,6 +29,12 @@ public final class RegionPainter {
     /** Numbers per tree in {@link Result#trees}. */
     public static final int TREE = 5;
 
+    /**
+     * The outermost texels lie on the region's edges, not half a texel inside, so neighbouring regions share them and no
+     * seam shows between their textures. The shader does the same sum.
+     */
+    private static final float PAINT_STEP = REGION_BLOCKS / (float) (REGION_BLOCKS - 1), MASK_STEP = REGION_BLOCKS / (float) (MASK - 1);
+
     private static final int BORDER = 4;
     private static final int FIELD = REGION_BLOCKS + 2 * BORDER;
 
@@ -184,15 +190,21 @@ public final class RegionPainter {
         return new Result(s.rx, s.rz, paint, mask(explored), relief(heights, explored), trees());
     }
 
+    private static float at(float[] field, int width, float x, float z) {
+        int i = (int) x, j = (int) z, at = i + j * width;
+        return lerp(lerp(field[at], field[at + 1], x - i), lerp(field[at + width], field[at + width + 1], x - i), z - j);
+    }
+
     private int pixel(int px, int pz, float[] heights, float[] waters) {
-        int fx = px + BORDER, fz = pz + BORDER;
-        float wx = originX + px + 0.5f, wz = originZ + pz + 0.5f;
-        float w = waters[fx + fz * FIELD];
+        float lx = px * PAINT_STEP, lz = pz * PAINT_STEP;
+        float fx = lx + BORDER - 0.5f, fz = lz + BORDER - 0.5f;
+        float wx = originX + lx, wz = originZ + lz;
+        float w = at(waters, FIELD, fx, fz);
 
         // relief: light from the north-west, steep slopes darker
-        float dhx = (heights[fx + 1 + fz * FIELD] - heights[fx - 1 + fz * FIELD]) * 0.5f;
-        float dhz = (heights[fx + (fz + 1) * FIELD] - heights[fx + (fz - 1) * FIELD]) * 0.5f;
-        float h = heights[fx + fz * FIELD];
+        float dhx = (at(heights, FIELD, fx + 1, fz) - at(heights, FIELD, fx - 1, fz)) * 0.5f;
+        float dhz = (at(heights, FIELD, fx, fz + 1) - at(heights, FIELD, fx, fz - 1)) * 0.5f;
+        float h = at(heights, FIELD, fx, fz);
         float shade = 1f - (dhx + dhz) * 0.16f;
         float slope = (float) Math.sqrt(dhx * dhx + dhz * dhz);
         shade *= 1f - Math.min(0.25f, slope * 0.05f);
@@ -246,10 +258,24 @@ public final class RegionPainter {
         return color; // alpha 0: no water
     }
 
+    /** The biomes' water colours, flowing into each other from chunk to chunk. */
+    private int waterTone(float wx, float wz, float shallow) {
+        float gx = wx / 16f - 0.5f, gz = wz / 16f - 0.5f;
+        int x0 = (int) Math.floor(gx), z0 = (int) Math.floor(gz);
+        float fx = smooth(gx - x0), fz = smooth(gz - z0);
+        return Colors.mix(Colors.mix(tone(x0, z0, shallow), tone(x0 + 1, z0, shallow), fx),
+            Colors.mix(tone(x0, z0 + 1, shallow), tone(x0 + 1, z0 + 1, shallow), fx), fz);
+    }
+
+    private int tone(int chunkX, int chunkZ, float shallow) {
+        BiomePalette p = palette(chunkX, chunkZ);
+        return Colors.mix(p.waterDeep(), p.water(), shallow);
+    }
+
     private int waterColor(float wx, float wz, float w, BiomePalette p) {
         float d = depth(wx, wz);
         float shallow = 1f - Math.min(1f, d / 9f);
-        int color = Colors.mix(p.waterDeep(), p.water(), (float) Math.pow(shallow, 0.8));
+        int color = waterTone(wx, wz, (float) Math.pow(shallow, 0.8));
         // a lighter band hugging the shore
         float rim = 1f - smoothstep(0.5f, 0.85f, w);
         color = Colors.mix(color, COAST_LIGHT, rim * 0.45f);
@@ -503,16 +529,17 @@ public final class RegionPainter {
         int[] out = new int[MASK * MASK];
         for (int z = 0; z < MASK; z++) {
             for (int x = 0; x < MASK; x++) {
-                int at = x + margin + (z + margin) * MASK_FIELD;
-                int v = Math.clamp(Math.round(explored[at] * 255), 0, 255);
+                float fx = margin + x * MASK_STEP / 2 - 0.5f, fz = margin + z * MASK_STEP / 2 - 0.5f;
+                int v = Math.clamp(Math.round(at(explored, MASK_FIELD, fx, fz) * 255), 0, 255);
                 int line = 0, hatch = 0;
                 if (any) {
-                    float there = smoothstep(0.75f, 1f, seen[at]);
-                    float wx = originX + x * 2, wz = originZ + z * 2;
+                    float there = smoothstep(0.75f, 1f, at(seen, MASK_FIELD, fx, fz));
+                    float wx = originX + x * MASK_STEP, wz = originZ + z * MASK_STEP;
+                    float wet = at(water, MASK_FIELD, fx, fz);
                     float wobble = (Noise.fbm(wx / 14f, wz / 14f, 131, 2) - 0.5f) * 0.4f;
-                    float coast = 1f - Math.min(1f, Math.abs(water[at] + wobble - 0.5f) / 0.2f);
-                    boolean sea = water[at] + wobble > 0.5f;
-                    float dx = ground[at + 2] - ground[at - 2], dz = ground[at + 2 * MASK_FIELD] - ground[at - 2 * MASK_FIELD];
+                    float coast = 1f - Math.min(1f, Math.abs(wet + wobble - 0.5f) / 0.2f);
+                    boolean sea = wet + wobble > 0.5f;
+                    float dx = at(ground, MASK_FIELD, fx + 2, fz) - at(ground, MASK_FIELD, fx - 2, fz), dz = at(ground, MASK_FIELD, fx, fz + 2) - at(ground, MASK_FIELD, fx, fz - 2);
                     float shade = sea ? 0 : Math.clamp((dx + dz) * -0.09f + (float) Math.sqrt(dx * dx + dz * dz) * 0.06f, 0f, 1f);
                     line = Math.round(255 * coast * there);
                     hatch = Math.round(255 * shade * there);
@@ -567,7 +594,8 @@ public final class RegionPainter {
                     int kind = conifer ? MapMesh.CONIFER : p.style() == Style.SAVANNA ? MapMesh.FLAT_TREE : MapMesh.ROUND_TREE;
                     float tall = size * (conifer ? 2.2f : 1.55f) * (0.8f + 0.45f * Noise.rand(gx, gz, 75));
                     int color = Colors.mix(p.canopy(), p.canopyLight(), 0.25f + 0.5f * Noise.rand(gx, gz, 76));
-                    list.add(new float[] {lx, lz, kind, tall, Float.intBitsToFloat(color & 0xFFFFFF)});
+                    // it stands at the near edge of its painted crown
+                    list.add(new float[] {lx, lz + size * 0.3f, kind, tall, Float.intBitsToFloat(color & 0xFFFFFF)});
                 }
             }
         }

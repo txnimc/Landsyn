@@ -49,7 +49,8 @@ final class Monsters {
         for (int dz = -4; dz <= 4; dz += 2) {
             for (int dx = -6; dx <= 6; dx += 2) {
                 long key = ChunkKey.of(cx + dx, cz + dz);
-                if (ClientMap.CHUNKS.containsKey(key) || ClientMap.GLIMPSES.containsKey(key)) return false;
+                // water seen from afar is still anyone's guess, land is not
+                if (ClientMap.CHUNKS.containsKey(key) || (~ClientMap.GLIMPSES.getOrDefault(key, 0xFFFF) & 0xFFFF) != 0) return false;
             }
         }
         return true;

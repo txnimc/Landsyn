@@ -28,6 +28,8 @@ public final class RegionCache {
         float[] heights, trees;
         /** The highest ground, for how much screen the region can cover. */
         float top;
+        /** Where each band's trees start in {@link #trees}; one more entry for the end. */
+        final int[] bandTrees = new int[MapMesh.BANDS + 1];
         boolean dirty = true;
         boolean painting;
         int stamp;
@@ -57,11 +59,11 @@ public final class RegionCache {
     }
 
     private static final int BUDGET = 160;
-    private static final int MAX_JOBS = 2;
+    private static final int MAX_JOBS = Math.clamp(Runtime.getRuntime().availableProcessors() / 3, 2, 4);
     private static final Long2ObjectLinkedOpenHashMap<Region> REGIONS = new Long2ObjectLinkedOpenHashMap<>();
     private static final LongOpenHashSet EXISTING = new LongOpenHashSet();
     private static final ConcurrentLinkedQueue<RegionPainter.Result> DONE = new ConcurrentLinkedQueue<>();
-    private static final ExecutorService WORKERS = Executors.newFixedThreadPool(2, r -> {
+    private static final ExecutorService WORKERS = Executors.newFixedThreadPool(MAX_JOBS, r -> {
         Thread t = new Thread(r, "Wayfarer Map painter");
         t.setDaemon(true);
         t.setPriority(Thread.MIN_PRIORITY + 1);
@@ -138,6 +140,10 @@ public final class RegionCache {
                 r.trees = result.trees();
                 r.top = 0;
                 for (float h : r.heights) r.top = Math.max(r.top, h);
+                for (int band = 0, t = 0; band <= MapMesh.BANDS; band++) {
+                    while (t < r.trees.length && (band == MapMesh.BANDS || r.trees[t + 1] < band * (float) RegionPainter.REGION_BLOCKS / MapMesh.BANDS)) t += RegionPainter.TREE;
+                    r.bandTrees[band] = t;
+                }
             } catch (Exception e) {
                 WayfarerMap.LOG.error("Could not upload map region {},{}", r.rx, r.rz, e);
             }
@@ -223,10 +229,10 @@ public final class RegionCache {
         }
     }
 
-    /** How many regions are still waiting to be painted (for the playtest and the loading hint). */
+    /** How many regions on screen are still waiting to be painted (for the playtest and the loading hint). */
     public static int pending() {
         int n = JOBS.get();
-        for (Region r : REGIONS.values()) if (r.dirty) n++;
+        for (Region r : REGIONS.values()) if (r.dirty && r.stamp == frame) n++;
         return n;
     }
 }

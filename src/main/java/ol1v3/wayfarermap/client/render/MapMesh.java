@@ -18,6 +18,9 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
                       Content content) implements GuiElementRenderState {
     public static final int LAND = 0, ROUND_TREE = 1, CONIFER = 2, FLAT_TREE = 3;
 
+    /** The risen land is drawn in bands from north to south, each band's trees after its land in every region beside it. */
+    public static final int BANDS = 8;
+
     public interface Content {
         void build(VertexConsumer out);
     }
@@ -62,8 +65,8 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
         };
     }
 
-    /** One region of land: a flat quad far out, else a relief of strips from north to south with its trees between. */
-    public static Content land(Matrix3x2f pose, MapView view, Mood mood, RegionCache.Region region, int width, int height, int alpha) {
+    /** One region of land: a flat quad far out, else one band of its relief. */
+    public static Content land(Matrix3x2f pose, MapView view, Mood mood, RegionCache.Region region, int band, int width, int height, int alpha) {
         int size = RegionPainter.REGION_BLOCKS;
         double ox = (double) region.rx * size, oz = (double) region.rz * size;
         if (view.relief() <= 0) {
@@ -75,16 +78,15 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
                 }
             };
         }
-        float[] heights = region.heights, trees = region.trees;
+        float[] heights = region.heights;
         return out -> {
             int step = view.zoom() > 0.62f ? 2 : 1; // in cells of 4 blocks
             int n = RegionPainter.HEIGHTS - 1, count = n / step;
             int risen = Math.round(view.relief() * 255);
             float[] ax = new float[count + 1], ay = new float[count + 1], bx = new float[count + 1], by = new float[count + 1];
-            row(view, heights, ox, oz, 0, step, ax, ay);
-            float grown = Math.clamp((view.relief() - 0.12f) / 0.6f, 0f, 1f);
-            int tree = 0;
-            for (int j = 0; j < count; j++) {
+            int from = count * band / BANDS, to = count * (band + 1) / BANDS;
+            row(view, heights, ox, oz, from * step, step, ax, ay);
+            for (int j = from; j < to; j++) {
                 row(view, heights, ox, oz, (j + 1) * step, step, bx, by);
                 int v0 = 255 * j / count, v1 = 255 * (j + 1) / count;
                 for (int i = 0; i < count; i++) {
@@ -99,12 +101,6 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
                     vertex(out, pose, bx[i + 1], by[i + 1], fu1, fv1, u1, v1, risen, alpha, 0, 0, LAND, 0, mood);
                     vertex(out, pose, ax[i + 1], ay[i + 1], fu1, fv0, u1, v0, risen, alpha, 0, 0, LAND, 0, mood);
                 }
-                // the trees standing on this strip
-                float south = (j + 1) * step * 4;
-                while (tree < trees.length && trees[tree + 1] < south) {
-                    if (grown > 0) tree(out, pose, view, mood, region, heights, trees, tree, ox, oz, grown, width, height, alpha);
-                    tree += RegionPainter.TREE;
-                }
                 float[] sx = ax, sy = ay;
                 ax = bx;
                 ay = by;
@@ -114,12 +110,27 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
         };
     }
 
-    /** The screen a region can cover, with its mountains and trees. */
-    public static ScreenRectangle landBounds(MapView view, RegionCache.Region region) {
+    /** The trees standing on one band of a region. */
+    public static Content trees(Matrix3x2f pose, MapView view, Mood mood, RegionCache.Region region, int band, int width, int height, int alpha) {
+        double ox = (double) region.rx * RegionPainter.REGION_BLOCKS, oz = (double) region.rz * RegionPainter.REGION_BLOCKS;
+        float grown = Math.clamp((view.relief() - 0.12f) / 0.6f, 0f, 1f);
+        float[] heights = region.heights, trees = region.trees;
+        int from = region.bandTrees[band], to = region.bandTrees[band + 1];
+        return out -> {
+            for (int t = from; t < to; t += RegionPainter.TREE) tree(out, pose, view, mood, region, heights, trees, t, ox, oz, grown, width, height, alpha);
+        };
+    }
+
+    public static boolean hasTrees(MapView view, RegionCache.Region region, int band) {
+        return view.relief() > 0.12f && region.bandTrees[band + 1] > region.bandTrees[band];
+    }
+
+    /** The screen a region's band can cover, with its mountains and trees; the whole region while flat. */
+    public static ScreenRectangle landBounds(MapView view, RegionCache.Region region, int band) {
         double ox = (double) region.rx * RegionPainter.REGION_BLOCKS, oz = (double) region.rz * RegionPainter.REGION_BLOCKS;
         float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
         for (int k = 0; k < 8; k++) {
-            double wx = ox + (k & 1) * RegionPainter.REGION_BLOCKS, wz = oz + (k >> 1 & 1) * RegionPainter.REGION_BLOCKS;
+            double wx = ox + (k & 1) * RegionPainter.REGION_BLOCKS, wz = oz + (view.relief() <= 0 ? k >> 1 & 1 : (band + (k >> 1 & 1)) / (double) BANDS) * RegionPainter.REGION_BLOCKS;
             float h = view.relief() <= 0 ? 0 : (k & 4) == 0 ? view.rise(-4) : view.rise(region.top) + 24;
             float x = view.x(wx, wz, h), y = view.y(wz, h);
             x0 = Math.min(x0, x);

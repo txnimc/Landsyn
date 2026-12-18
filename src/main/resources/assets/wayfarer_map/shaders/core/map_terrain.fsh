@@ -88,12 +88,12 @@ void main() {
     int shape = int(kind.x + 0.5);
     float risen = shape == 0 ? vertexColor.b : 1.0;
     vec2 screen = gl_FragCoord.xy / ScreenSize;
-    vec4 mask = texture(Sampler1, local);
+    vec4 mask = texture(Sampler1, (local * 127.0 + 0.5) / 128.0);
     float explored = mask.r;
     vec4 paint;
     float cover = 1.0;
     if (shape == 0) {
-        paint = texture(Sampler0, local);
+        paint = texture(Sampler0, (local * 255.0 + 0.5) / 256.0);
     } else {
         vec4 drawn = tree(across, shape, kind.y, vertexColor.rgb);
         paint = vec4(drawn.rgb, 0.0);
@@ -114,6 +114,14 @@ void main() {
 
     vec3 color = paint.rgb;
     float water = paint.a;
+
+    // close up the brush shows: dabs and dry strokes finer than the painting itself
+    if (risen > 0.0 && shape == 0) {
+        float dab = texture(Sampler2, w / 64.0).g - 0.5;
+        float stroke = texture(Sampler2, vec2(w.x / 22.0 + w.y / 60.0, w.y / 78.0)).b - 0.5;
+        float bristle = texture(Sampler2, vec2(w.x / 9.0, w.y / 30.0)).a - 0.5;
+        color *= 1.0 + (dab * 0.26 + stroke * 0.16 + bristle * 0.30) * risen * (1.0 - water * 0.7);
+    }
 
     // ---- water: slow, wispy lighter streaks drifting across ----
     if (water > 0.01) {

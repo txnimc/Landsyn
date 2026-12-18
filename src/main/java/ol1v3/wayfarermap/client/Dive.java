@@ -14,7 +14,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class Dive {
     public static final float SWAP = 0.45f;
-    private static final float OPEN_MS = 1050, CLOSE_MS = 900;
+    private static final float OPEN_MS = 1250, CLOSE_MS = 1000;
 
     private static boolean running;
     private static boolean down;
@@ -98,14 +98,15 @@ public final class Dive {
     static float reveal() {
         if (!running) return 1;
         float t = Math.clamp((at - SWAP) / (1 - SWAP), 0f, 1f);
-        return 1 - (1 - t) * (1 - t) * (1 - t);
+        // slow first, so the risen land is seen before it lies down into a map
+        return t * t * (3 - 2 * t);
     }
 
     /** How thick the cloud is. */
     static float veil() {
         if (!running) return 0;
         float off = at - SWAP;
-        return off < 0 ? smooth((off + 0.30f) / 0.24f) : 1 - smooth((off - 0.05f) / 0.34f);
+        return off < 0 ? smooth((off + 0.30f) / 0.24f) : 1 - smooth((off - 0.03f) / 0.2f);
     }
 
     static float wind() {

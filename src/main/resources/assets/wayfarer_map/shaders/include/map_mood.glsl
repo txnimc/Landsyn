@@ -6,7 +6,7 @@
 vec3 moodLight(vec3 color, vec4 mood, vec2 screen, float time) {
     float grey = dot(color, vec3(0.30, 0.59, 0.11));
     color = mix(color, vec3(grey) * vec3(0.93, 0.98, 1.04), mood.y * 0.32 + mood.w * 0.14);
-    color *= 1.0 - mood.y * 0.12 - mood.w * 0.13;
+    color *= 1.0 - mood.y * 0.07 - mood.w * 0.09;
     color *= mix(vec3(1.0), vec3(1.07, 0.93, 0.78), mood.z * 0.8);
     // a candle standing a little below the middle; whole flickers per cycle of the time, which wraps
     float flicker = 1.0 + 0.016 * sin(time * 6.2831853 * 3600.0) + 0.012 * sin(time * 6.2831853 * 8400.0 + 1.7);

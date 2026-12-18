@@ -157,13 +157,32 @@ public final class MapExport {
 
     private static void stamp(Graphics2D g, Map<Identifier, BufferedImage> textures, Identifier id, double x, double y, double size) {
         BufferedImage picture = texture(textures, id);
-        if (picture != null) g.drawImage(picture, (int) (x - size / 2), (int) (y - size / 2), (int) size, (int) size, null);
+        if (picture == null) return;
+        if (!id.getPath().contains("/sketches/")) {
+            BufferedImage light = textures.computeIfAbsent(id.withSuffix("_light"), i -> tint(picture, 0x58E6D5B2));
+            for (int i = 0; i < 8; i++)
+                g.drawImage(light, (int) (x - size / 2 + Math.cos(i * Math.PI / 4) * 2.5), (int) (y - size / 2 + Math.sin(i * Math.PI / 4) * 2.5), (int) size, (int) size, null);
+        }
+        g.drawImage(picture, (int) (x - size / 2), (int) (y - size / 2), (int) size, (int) size, null);
     }
 
     private static void text(Graphics2D g, Map<Identifier, BufferedImage> textures, String text, double x, double y, double scale) {
         if (text.isEmpty() || !Handwriting.knows(text)) return;
         BufferedImage sheet = texture(textures, Handwriting.TEXTURE);
         if (sheet == null) return;
+        BufferedImage light = textures.computeIfAbsent(Handwriting.TEXTURE.withSuffix("_light"), i -> tint(sheet, 0x58E6D5B2));
+        for (int i = 0; i < 8; i++) write(g, light, text, x + Math.cos(i * Math.PI / 4) * 3.5 * scale, y + Math.sin(i * Math.PI / 4) * 3.5 * scale, scale);
+        write(g, sheet, text, x, y, scale);
+    }
+
+    private static BufferedImage tint(BufferedImage of, int argb) {
+        BufferedImage out = new BufferedImage(of.getWidth(), of.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < out.getHeight(); y++)
+            for (int x = 0; x < out.getWidth(); x++) out.setRGB(x, y, (of.getRGB(x, y) >>> 24) * (argb >>> 24) / 255 << 24 | argb & 0xFFFFFF);
+        return out;
+    }
+
+    private static void write(Graphics2D g, BufferedImage sheet, String text, double x, double y, double scale) {
         double left = x - Handwriting.width(text) * scale / 2, top = y - Handwriting.MIDDLE * scale;
         Handwriting.layout(text, (gx, u, v) -> g.drawImage(sheet, (int) (left + gx * scale), (int) top, (int) (left + (gx + Handwriting.CELL_W) * scale),
             (int) (top + Handwriting.CELL_H * scale), u, v, u + Handwriting.CELL_W, v + Handwriting.CELL_H, null));

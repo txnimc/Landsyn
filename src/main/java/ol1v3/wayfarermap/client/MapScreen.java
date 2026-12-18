@@ -1,6 +1,7 @@
 package ol1v3.wayfarermap.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -45,7 +46,7 @@ public class MapScreen extends Screen {
     /** Indoors there is no dive: a short fade, and a zoom out to the remembered zoom around where you stand. */
     private static final float FADE_MS = 50f, OPEN_MS = 420f, OPEN_START = 0.6f;
     private static final int TEXT = 0xFFF2EBDD, TEXT_DIM = 0xCCE8DFCC;
-    private static final int INK = 0xFF34241A, HALO = 0x78E0CDA8;
+    private static final int INK = 0xFF34241A, HALO = 0x66E6D5B2;
 
     /** Remembered between openings, like a map you left folded at the same place. */
     private static float lastZoom = 1.5f;
@@ -323,17 +324,27 @@ public class MapScreen extends Screen {
         int middle = (int) Math.floor(centerX / size);
         for (int rz = rz0; rz <= rz1; rz++) {
             // from the sides to the middle: what stands nearer the middle leans over what is further out
+            List<RegionCache.Region> row = new ArrayList<>();
             for (int d = Math.max(middle - rx0, rx1 - middle); d >= 0; d--) {
                 for (int side = d == 0 ? 1 : -1; side <= 1; side += 2) {
                     int rx = middle + d * side;
                     if (rx < rx0 || rx > rx1) continue;
                     RegionCache.Region region = RegionCache.get(rx, rz);
-                    if (region == null || !region.ready()) continue;
-                    ScreenRectangle bounds = screen.intersection(MapMesh.landBounds(eye, region));
-                    if (bounds == null) continue;
-                    TextureSetup textures = new TextureSetup(region.paintView(), region.maskView(), noise.view,
-                        RegionCache.paintSampler(), RegionCache.maskSampler(), ProceduralTextures.repeat());
-                    submit(g, new MapMesh(MapPipelines.TERRAIN, textures, screen, bounds, MapMesh.land(pose, eye, mood, region, width, height, opaque)));
+                    if (region != null && region.ready()) row.add(region);
+                }
+            }
+            for (int band = 0; band < (eye.relief() > 0 ? MapMesh.BANDS : 1); band++) {
+                for (int trees = 0; trees < 2; trees++) {
+                    for (RegionCache.Region region : row) {
+                        if (trees == 1 && !MapMesh.hasTrees(eye, region, band)) continue;
+                        ScreenRectangle bounds = screen.intersection(MapMesh.landBounds(eye, region, band));
+                        if (bounds == null) continue;
+                        TextureSetup textures = new TextureSetup(region.paintView(), region.maskView(), noise.view,
+                            RegionCache.paintSampler(), RegionCache.maskSampler(), ProceduralTextures.repeat());
+                        submit(g, new MapMesh(MapPipelines.TERRAIN, textures, screen, bounds, trees == 0
+                            ? MapMesh.land(pose, eye, mood, region, band, width, height, opaque)
+                            : MapMesh.trees(pose, eye, mood, region, band, width, height, opaque)));
+                    }
                 }
             }
         }
@@ -506,7 +517,8 @@ public class MapScreen extends Screen {
 
     /** Handwriting on a faint wash of bare paper, so it reads over dark woods; returns its width. */
     private float ink(GuiGraphicsExtractor g, String text, float x, float y, float scale, int color) {
-        for (int i = 0; i < 4; i++) Handwriting.draw(g, text, x + (i % 2 * 2 - 1) * 0.8f, y + (i / 2 * 2 - 1) * 0.8f, scale, fade(HALO));
+        for (int i = 0; i < 8; i++)
+            Handwriting.draw(g, text, x + (float) Math.cos(i * Math.PI / 4) * 1.1f, y + (float) Math.sin(i * Math.PI / 4) * 1.1f, scale, fade(HALO));
         return Handwriting.draw(g, text, x, y, scale, fade(color));
     }
 
@@ -537,9 +549,9 @@ public class MapScreen extends Screen {
         // hints, bottom left
         String[] hints = {"export", "ping", "remove", "cross", "add"};
         for (int i = 0; i < hints.length; i++)
-            g.text(font, Component.translatable("wayfarer_map.hint." + hints[i]), 10, height - 12 - i * 11, fadeUi(TEXT_DIM), true);
+            small(g, Component.translatable("wayfarer_map.hint." + hints[i]), 10, height - 11 - i * 9);
         Component saved = MapExport.message();
-        if (saved != null) centered(g, saved, height - 30);
+        if (saved != null) centered(g, saved, 12);
 
         // visible to other players, bottom right
         if (ClientMap.serverHasMod && ClientMap.sharingAllowed) {
@@ -571,6 +583,14 @@ public class MapScreen extends Screen {
         alpha *= flat;
         ink(g, text, x + (Handwriting.knows(text) ? Handwriting.width(text) * 0.22f : font.width(text)) / 2, y + 12, 0.22f, INK);
         alpha = before;
+    }
+
+    private void small(GuiGraphicsExtractor g, Component text, float x, float y) {
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(0.75f, 0.75f);
+        g.text(font, text, 0, 0, fadeUi(TEXT_DIM), true);
+        g.pose().popMatrix();
     }
 
     private void centered(GuiGraphicsExtractor g, Component text, float y) {
