@@ -1,0 +1,30 @@
+# Opens and closes the map for real, caught in motion: no haze over the land, no jumps.
+
+hud off
+cmd time set 6000
+cmd weather clear
+cmd gamemode creative @a
+java map_server_ready
+cmd execute as @p positioned 608 100 -240 run spreadplayers 608 -240 0 6 false @s
+wait 400
+java height_speed
+press key.wayfarer_map.open
+wait 12
+shot up_a
+wait 5
+shot up_b
+wait 5
+shot up_c
+wait 5
+shot up_d
+wait 60
+shot up_end
+java close_map
+wait 8
+shot down_a
+wait 5
+shot down_b
+wait 5
+shot down_c
+wait 40
+shot down_end

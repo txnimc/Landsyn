@@ -178,7 +178,7 @@ public final class Checks implements CheckSet {
             int n = 0, off = 0, worst = 0;
             for (int i = 0; i < 400; i++) {
                 int x = player.getBlockX() + (i % 20 - 10) * 8, z = player.getBlockZ() + (i / 20 - 10) * 8;
-                var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                var chunk = level.getServer().submit(() -> level.getChunkSource().getChunkNow(x >> 4, z >> 4)).join();
                 if (chunk == null) continue;
                 int real = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
                 int d = Math.abs(real - generator.getFirstOccupiedHeight(x, z, type, level, random));

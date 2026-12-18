@@ -38,6 +38,8 @@ public final class Dive {
     private static float room = 1;
     /** Set by the playtest to look at one moment. */
     private static boolean held;
+    /** When the dive was last going on, for {@link #clearView}. */
+    private static long lastSeen;
 
     private Dive() {
     }
@@ -189,6 +191,16 @@ public final class Dive {
     private static float turned() {
         float t = Math.clamp(at / ALIGNED, 0f, 1f);
         return t * t * t * (t * (t * 6 - 15) + 10);
+    }
+
+    /**
+     * Whether land has to show at once: the game fades in chunks it draws for the first time, and from up there that is
+     * most of them, as a blue haze. A little longer than the dive, or the last ones would vanish again when it ends.
+     */
+    public static boolean clearView() {
+        long now = System.nanoTime();
+        if (running) lastSeen = now;
+        return running || lastSeen != 0 && now - lastSeen < 2_000_000_000L;
     }
 
     public static float fov(float own) {
