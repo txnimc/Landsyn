@@ -26,6 +26,8 @@ public final class RegionPainter {
     private static final int MASK_CHUNK = 8, MASK_FIELD = GRID * MASK_CHUNK;
     /** Points along a side of the relief grid, 4 blocks apart, both ends included. */
     public static final int CELL = 2, HEIGHTS = REGION_BLOCKS / CELL + 1;
+    /** Within how many chunks the land around the explored sinks back into the paper. */
+    public static final int SINK = 6;
     /** Numbers per tree in {@link Result#trees}. */
     public static final int TREE = 5;
 
@@ -41,8 +43,11 @@ public final class RegionPainter {
     private static final int COAST = 0x3a2a1c;
     private static final int COAST_LIGHT = 0x837a62;
 
-    /** Region coordinates, the chunks around and in it (null where unexplored) and their palettes. */
-    public record Snapshot(int rx, int rz, int minY, int seaLevel, ChunkSummary[] chunks, BiomePalette[] palettes, int[] glimpses) {
+    /**
+     * Region coordinates, the chunks around and in it (null where unexplored) and their palettes; for unexplored ones the
+     * few heights known of them and how much of those shows (0: nothing is known).
+     */
+    public record Snapshot(int rx, int rz, int minY, int seaLevel, ChunkSummary[] chunks, BiomePalette[] palettes, int[] glimpses, int[] outskirts, float[] standing) {
     }
 
     public record Result(int rx, int rz, int[] paint, int[] mask, float[] heights, float[] trees) {
@@ -119,8 +124,40 @@ public final class RegionPainter {
     // ---- data lookups (world block coordinates) ----
 
     private float heightCell(int cellX, int cellZ) {
+        int i = index(cellX >> 2, cellZ >> 2);
+        if (i >= 0 && s.chunks[i] == null && s.standing[i] > 0) {
+            // known only every 8 blocks: between them
+            float gx = (cellX - 0.5f) / 2f, gz = (cellZ - 0.5f) / 2f;
+            int x0 = (int) Math.floor(gx), z0 = (int) Math.floor(gz);
+            float own = coarse(cellX >> 1, cellZ >> 1, 63);
+            return lerp(lerp(coarse(x0, z0, own), coarse(x0 + 1, z0, own), gx - x0), lerp(coarse(x0, z0 + 1, own), coarse(x0 + 1, z0 + 1, own), gx - x0), gz - z0);
+        }
         ChunkSummary c = chunk(cellX >> 2, cellZ >> 2);
         return c == null ? 63 : c.height(cellX & 3, cellZ & 3) * 2 + s.minY;
+    }
+
+    /** The height of an 8 by 8 block cell, explored or not. */
+    private float coarse(int x, int z, float unknown) {
+        int i = index(x >> 1, z >> 1);
+        if (i < 0) return unknown;
+        ChunkSummary c = s.chunks[i];
+        if (c != null) {
+            int cx = (x & 1) * 2, cz = (z & 1) * 2;
+            return (c.height(cx, cz) + c.height(cx + 1, cz) + c.height(cx, cz + 1) + c.height(cx + 1, cz + 1)) * 0.5f + s.minY;
+        }
+        return s.standing[i] <= 0 ? unknown : (s.outskirts[i] >>> ((x & 1) + (z & 1) * 2) * 8 & 255) * 2 + s.minY;
+    }
+
+    /** How much of the unexplored land's height shows here. */
+    private float standing(float wx, float wz) {
+        float gx = wx / 16f - 0.5f, gz = wz / 16f - 0.5f;
+        int x0 = (int) Math.floor(gx), z0 = (int) Math.floor(gz);
+        return lerp(lerp(standingAt(x0, z0), standingAt(x0 + 1, z0), smooth(gx - x0)), lerp(standingAt(x0, z0 + 1), standingAt(x0 + 1, z0 + 1), smooth(gx - x0)), smooth(gz - z0));
+    }
+
+    private float standingAt(int chunkX, int chunkZ) {
+        int i = index(chunkX, chunkZ);
+        return i < 0 ? 0 : s.standing[i];
     }
 
     private float height(float wx, float wz) {
@@ -552,14 +589,14 @@ public final class RegionPainter {
 
     // ---- relief ----
 
-    /** Ground above the sea on a grid of {@link #CELL} blocks, sinking back to the paper at the edge of what is known. */
+    /** Ground above the sea on a grid of {@link #CELL} blocks, sinking back into the paper some way past what is explored. */
     private float[] relief(float[] heights, float[] explored) {
         float[] out = new float[HEIGHTS * HEIGHTS];
         for (int z = 0; z < HEIGHTS; z++) {
             for (int x = 0; x < HEIGHTS; x++) {
                 float m = explored[MARGIN * MASK_CHUNK + x * CELL / 2 + (MARGIN * MASK_CHUNK + z * CELL / 2) * MASK_FIELD];
                 float h = heights[BORDER + x * CELL + (BORDER + z * CELL) * FIELD] - s.seaLevel;
-                out[x + z * HEIGHTS] = Math.max(h, -4) * smoothstep(0.4f, 0.8f, m);
+                out[x + z * HEIGHTS] = Math.max(h, -4) * Math.max(smoothstep(0.4f, 0.8f, m), standing(originX + x * CELL, originZ + z * CELL));
             }
         }
         return out;

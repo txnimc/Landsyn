@@ -60,6 +60,7 @@ public final class ServerMaps {
         String dimension;
         final LongArrayFIFOQueue outgoing = new LongArrayFIFOQueue();
         final LongArrayFIFOQueue glimpses = new LongArrayFIFOQueue();
+        Outskirts.Surroundings surroundings = new Outskirts.Surroundings();
         String lastMarkers = "";
         boolean visibleSent;
     }
@@ -91,7 +92,8 @@ public final class ServerMaps {
     public static void onLeave(ServerPlayer player) {
         PlayerMap map = MAPS.remove(player.getUUID());
         if (map != null) save(player.getUUID(), map);
-        SESSIONS.remove(player.getUUID());
+        Session session = SESSIONS.remove(player.getUUID());
+        if (session != null) session.surroundings.drop();
     }
 
     public static Path dataDir() {
@@ -118,6 +120,7 @@ public final class ServerMaps {
             String dim = dimension(player);
             if (!dim.equals(session.dimension)) startSync(player, session);
             flush(player, session);
+            if ((tick + player.getId()) % SAMPLE_INTERVAL == 5) flushSurroundings(player, session);
             if ((tick + player.getId()) % 40 == 0) sendMarkersIfChanged(player, session);
         }
         if (tick % 20 == 0) sendPlayerPositions(s);
@@ -159,7 +162,9 @@ public final class ServerMaps {
                 budget--;
                 ChunkSummary summary = ChunkSampler.sample(level, chunk);
                 sampled.put(key, now);
-                if (area.put(cx, cz, summary)) {
+                boolean changed = area.put(cx, cz, summary);
+                if (!known && session != null && dim.equals(session.dimension)) session.surroundings.explored(area, cx, cz);
+                if (changed) {
                     map.dirty = true;
                     map.glimpses(dim).remove(key);
                     if (session != null && dim.equals(session.dimension)) session.outgoing.enqueue(key);
@@ -190,6 +195,8 @@ public final class ServerMaps {
         session.outgoing.clear();
         session.glimpses.clear();
         session.lastMarkers = "";
+        session.surroundings.drop();
+        session.surroundings = new Outskirts.Surroundings();
         PlayerMap map = map(player);
         boolean mappable = !player.level().dimensionType().hasCeiling();
         send(player, Msg.build(Msg.S_RESET, out -> {
@@ -199,6 +206,7 @@ public final class ServerMaps {
         }));
         for (long key : map.area(dim).chunks.keySet()) session.outgoing.enqueue(key);
         for (long key : map.glimpses(dim).keySet()) session.glimpses.enqueue(key);
+        if (mappable) session.surroundings.scan(map.area(dim), player.getBlockX() >> 4, player.getBlockZ() >> 4);
         sendPins(player);
         sendSettings(player);
         sendMarkersIfChanged(player, session);
@@ -222,6 +230,19 @@ public final class ServerMaps {
             for (long key : keys) {
                 out.writeLong(key);
                 out.writeInt(seen.get(key));
+            }
+        }));
+    }
+
+    private static void flushSurroundings(ServerPlayer player, Session session) {
+        Outskirts.Surroundings around = session.surroundings;
+        var fresh = around.work(player, map(player).area(session.dimension));
+        if (fresh.isEmpty()) return;
+        send(player, Msg.build(Msg.S_OUTSKIRTS, out -> {
+            out.writeInt(fresh.size());
+            for (long key : fresh) {
+                out.writeLong(key);
+                out.writeInt(around.heights.get(key));
             }
         }));
     }

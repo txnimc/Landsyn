@@ -162,6 +162,33 @@ public final class Checks implements CheckSet {
             }
         });
 
+        // how long the generator takes to say how high the land is, and how right it is
+        ol1v3.comparator.api.Checks.register("height_speed", () -> {
+            var level = Minecraft.getInstance().getSingleplayerServer().overworld();
+            var generator = level.getChunkSource().getGenerator();
+            var random = level.getChunkSource().randomState();
+            var type = net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG;
+            StringBuilder text = new StringBuilder();
+            for (int round = 0; round < 3; round++) {
+                long start = System.nanoTime();
+                for (int i = 0; i < 1000; i++) generator.getFirstOccupiedHeight(20000 + round * 9000 + i * 8 % 400, (i / 50) * 8, type, level, random);
+                text.append((System.nanoTime() - start) / 1000 / 1000).append(" us a column, ");
+            }
+            var player = Minecraft.getInstance().player;
+            int n = 0, off = 0, worst = 0;
+            for (int i = 0; i < 400; i++) {
+                int x = player.getBlockX() + (i % 20 - 10) * 8, z = player.getBlockZ() + (i / 20 - 10) * 8;
+                var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                if (chunk == null) continue;
+                int real = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
+                int d = Math.abs(real - generator.getFirstOccupiedHeight(x, z, type, level, random));
+                n++;
+                off += d;
+                worst = Math.max(worst, d);
+            }
+            return ol1v3.comparator.api.Checks.result(true, text + "off by " + off / (float) n + " blocks on average, at most " + worst + ", of " + n);
+        });
+
         ol1v3.comparator.api.Checks.register("map_state", () -> ol1v3.comparator.api.Checks.result(
             Minecraft.getInstance().gui.screen() instanceof MapScreen, Minecraft.getInstance().gui.screen() instanceof MapScreen map ? map.debugState().toString() : "no map"));
 

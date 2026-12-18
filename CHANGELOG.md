@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Opening the map, the camera swings round to the north and the map lies exactly on the land below you before the two draw back together.
+- Mountains no longer end where you stopped exploring: their shape carries on as bare paper hills.
+
 ## 0.2.2
 
 - Grass is green: the map painted the dirt under it. Maps you already have are repaired, and refined as you walk past places again.

@@ -4,6 +4,7 @@
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:globals.glsl>
 #include <wayfarer_map:map_mood.glsl>
+#include <wayfarer_map:parchment.glsl>
 
 uniform sampler2D Sampler0;
 uniform sampler2D Sampler1;
@@ -121,7 +122,9 @@ void main() {
     float edge = explored + wobble * 0.42;
     float reveal = smoothstep(0.40, 0.58, edge);
     float drawing = shape == 0 && mask.g + mask.b > 0.01 ? pencil(w, mask) * (1.0 - reveal) : 0.0;
-    if (max(reveal * cover, drawing) <= 0.003) {
+    // unexplored hills: the sheet itself rises in their shape
+    float hill = shape == 0 ? smoothstep(1.5, 4.0, elevation) * smoothstep(0.0, 0.15, risen) : 0.0;
+    if (max(reveal * cover, max(drawing, hill)) <= 0.003) {
         discard;
     }
     // a faint darker rim before the parchment
@@ -176,8 +179,24 @@ void main() {
     // far land fades into the paper
     color = mix(color, vec3(0.80, 0.72, 0.58), smoothstep(0.72, 1.05, screen.y) * 0.55 * risen);
 
-    float alpha = max(reveal * cover, drawing);
-    color = mix(vec3(0.27, 0.23, 0.20), color, clamp(reveal * cover / max(alpha, 0.001), 0.0, 1.0));
+    // what lies under the painting: pencil marks, on bare hills where nobody has been
+    vec3 under = vec3(0.27, 0.23, 0.20);
+    float underneath = drawing;
+    if (hill > 0.0) {
+        // the shape says it already
+        drawing *= 1.0 - 0.6 * hill;
+        vec3 sheet = parchment(Sampler2, w, screen);
+        // light from the north-west like the painted land, and thin strokes down the steep sides
+        sheet *= clamp(1.0 - across.y * 0.62, 0.58, 1.18);
+        float wobbly = texture(Sampler2, w / 40.0).r * 5.0;
+        float stroke = smoothstep(0.55, 0.95, sin((w.x + wobbly) * 1.1) * 0.5 + 0.5) * (0.5 + grain * 0.6);
+        sheet = mix(sheet, vec3(0.36, 0.28, 0.20), stroke * smoothstep(0.35, 0.9, across.x) * 0.30);
+        underneath = drawing + hill * (1.0 - drawing);
+        under = mix(sheet, under, drawing / max(underneath, 0.001));
+    }
+    float painted = reveal * cover;
+    float alpha = painted + underneath * (1.0 - painted);
+    color = mix(under, color, clamp(painted / max(alpha, 0.001), 0.0, 1.0));
     color = moodLight(color, mood, screen, t);
     fragColor = vec4(color, alpha * vertexColor.a) * ColorModulator;
 }

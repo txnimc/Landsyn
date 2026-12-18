@@ -1,0 +1,20 @@
+# The land past the explored edge: bare paper hills that carry the shape of mountains on.
+
+hud off
+cmd time set 6000
+cmd weather clear
+cmd gamemode creative @a
+java map_server_ready
+wait 400
+java open_map 300 -760 0.5
+wait 200
+shot hills_east
+java open_map 100 -960 0.7
+wait 100
+shot hills_north
+java open_map 620 -330 0.55
+wait 200
+shot hills_village
+java open_map -250 -760 0.6
+wait 100
+shot hills_west

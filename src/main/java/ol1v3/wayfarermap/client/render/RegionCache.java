@@ -99,6 +99,16 @@ public final class RegionCache {
         }
     }
 
+    /** A chunk was explored: the hills around it stand higher, up to a few chunks away. */
+    public static void explored(int chunkX, int chunkZ) {
+        chunkChanged(chunkX, chunkZ);
+        int n = RegionPainter.REGION_CHUNKS, m = RegionPainter.SINK + 1;
+        for (int i = 0; i < 4; i++) {
+            Region r = REGIONS.get(ChunkKey.of(Math.floorDiv(chunkX + ((i & 1) * 2 - 1) * m, n), Math.floorDiv(chunkZ + ((i >> 1) * 2 - 1) * m, n)));
+            if (r != null) r.dirty = true;
+        }
+    }
+
     /** Whether any chunk near this region is explored. */
     public static boolean exists(int rx, int rz) {
         return EXISTING.contains(ChunkKey.of(rx, rz));
@@ -112,6 +122,7 @@ public final class RegionCache {
         generation++;
         for (long key : ClientMap.CHUNKS.keySet()) chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
         for (long key : ClientMap.GLIMPSES.keySet()) chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
+        for (long key : ClientMap.OUTSKIRTS.keySet()) chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
     }
 
     /** Palettes changed (a resource pack): repaint everything, keeping the old pictures until then. */
@@ -190,7 +201,8 @@ public final class RegionCache {
         int g = RegionPainter.GRID;
         ChunkSummary[] chunks = new ChunkSummary[g * g];
         BiomePalette[] palettes = new BiomePalette[g * g];
-        int[] glimpses = new int[g * g];
+        int[] glimpses = new int[g * g], outskirts = new int[g * g];
+        float[] standing = new float[g * g];
         int baseX = rx * RegionPainter.REGION_CHUNKS - RegionPainter.MARGIN;
         int baseZ = rz * RegionPainter.REGION_CHUNKS - RegionPainter.MARGIN;
         for (int z = 0; z < g; z++) {
@@ -199,10 +211,29 @@ public final class RegionCache {
                 chunks[x + z * g] = c;
                 if (c != null) palettes[x + z * g] = Palettes.get(c.biome);
                 else glimpses[x + z * g] = ClientMap.GLIMPSES.get(ChunkKey.of(baseX + x, baseZ + z));
+                if (c != null) standing[x + z * g] = 1;
+                else if (ClientMap.OUTSKIRTS.containsKey(ChunkKey.of(baseX + x, baseZ + z))) {
+                    outskirts[x + z * g] = ClientMap.OUTSKIRTS.get(ChunkKey.of(baseX + x, baseZ + z));
+                    standing[x + z * g] = standing(baseX + x, baseZ + z);
+                }
             }
         }
         var level = Minecraft.getInstance().level;
-        return new RegionPainter.Snapshot(rx, rz, ClientMap.minY, level == null ? 63 : level.getSeaLevel(), chunks, palettes, glimpses);
+        return new RegionPainter.Snapshot(rx, rz, ClientMap.minY, level == null ? 63 : level.getSeaLevel(), chunks, palettes, glimpses, outskirts, standing);
+    }
+
+    /** How much of its height an unexplored chunk shows: all of it next to what is explored, less further out. */
+    private static float standing(int chunkX, int chunkZ) {
+        int reach = RegionPainter.SINK, nearest = (reach + 1) * (reach + 1);
+        for (int dz = -reach; dz <= reach; dz++) {
+            for (int dx = -reach; dx <= reach; dx++) {
+                int d = dx * dx + dz * dz;
+                if (d < nearest && ClientMap.chunk(chunkX + dx, chunkZ + dz) != null) nearest = d;
+            }
+        }
+        float t = Math.clamp(((float) Math.sqrt(nearest) - 2) / (reach - 1.5f), 0f, 1f);
+        // above 0, however little: its heights are known
+        return Math.max(0.001f, 1 - t * t * (3 - 2 * t));
     }
 
     /** The painted ground above the sea at a place; 0 where nothing is painted (yet). */

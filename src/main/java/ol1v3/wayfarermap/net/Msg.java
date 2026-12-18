@@ -22,6 +22,7 @@ public final class Msg {
     public static final int S_NOTICE = 8;
     public static final int S_PING = 9;
     public static final int S_GLIMPSES = 10;
+    public static final int S_OUTSKIRTS = 11;
 
     // client to server
     public static final int C_HELLO = 101;

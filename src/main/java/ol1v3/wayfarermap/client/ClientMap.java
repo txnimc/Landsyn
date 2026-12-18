@@ -38,6 +38,8 @@ public final class ClientMap {
     public static List<OtherPlayer> players = List.of();
     /** Land only seen from afar (bit 31 marks an entry, the rest is the server's Glimpses.pack). */
     public static final Long2IntOpenHashMap GLIMPSES = new Long2IntOpenHashMap();
+    /** How high the land is around what is explored (the server's Outskirts.pack). */
+    public static final Long2IntOpenHashMap OUTSKIRTS = new Long2IntOpenHashMap();
     public static List<Landmark> rumours = List.of();
     public static BlockPos grave;
     public static BlockPos mooring;
@@ -60,6 +62,7 @@ public final class ClientMap {
         dimension = "";
         CHUNKS.clear();
         GLIMPSES.clear();
+        OUTSKIRTS.clear();
         rumours = List.of();
         grave = mooring = null;
         PINGS.clear();
@@ -94,6 +97,7 @@ public final class ClientMap {
                     minY = in.readInt();
                     CHUNKS.clear();
                     GLIMPSES.clear();
+                    OUTSKIRTS.clear();
                     PINGS.clear();
                     RegionCache.clear();
                     revision++;
@@ -110,7 +114,8 @@ public final class ClientMap {
                         in.readFully(data);
                         CHUNKS.put(ChunkKey.of(x, z), new ChunkSummary(biome, data));
                         GLIMPSES.remove(ChunkKey.of(x, z));
-                        RegionCache.chunkChanged(x, z);
+                        OUTSKIRTS.remove(ChunkKey.of(x, z));
+                        RegionCache.explored(x, z);
                     }
                     revision++;
                 }
@@ -149,6 +154,16 @@ public final class ClientMap {
                         RegionCache.chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
                     }
                     revision++;
+                }
+                case Msg.S_OUTSKIRTS -> {
+                    int count = in.readInt();
+                    for (int i = 0; i < count; i++) {
+                        long key = in.readLong();
+                        int heights = in.readInt();
+                        if (CHUNKS.containsKey(key)) continue;
+                        OUTSKIRTS.put(key, heights);
+                        RegionCache.chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
+                    }
                 }
                 case Msg.S_PING -> {
                     PINGS.add(new Ping(in.readUTF(), in.readFloat(), in.readFloat(), System.nanoTime() / 1_000_000));
