@@ -150,9 +150,9 @@ public final class ServerMaps {
                 long key = ChunkKey.of(cx, cz);
                 boolean known = area.chunks.containsKey(key);
                 if (known) {
-                    long at = sampled.getOrDefault(key, Long.MIN_VALUE / 2);
+                    // once for everything around since the world was loaded, then only what is close by
                     boolean close = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
-                    if (!close || now - at < REFRESH_TICKS) continue;
+                    if (sampled.containsKey(key) && (!close || now - sampled.get(key) < REFRESH_TICKS)) continue;
                 }
                 LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
                 if (chunk == null) continue;

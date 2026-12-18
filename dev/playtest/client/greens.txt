@@ -1,0 +1,20 @@
+# Grassland, forest and taiga ground colours, flat and risen. Walks past nothing: what the saved map shows.
+
+hud off
+cmd time set 6000
+cmd weather clear
+cmd gamemode creative @a
+java map_server_ready
+wait 40
+java open_map 64 -700 0.4
+wait 160
+shot green_relief
+java open_map 0 -650 1.6
+wait 100
+shot green_hills
+java open_map 0 0 2.2
+wait 100
+shot green_home
+java open_map 608 -240 1.2
+wait 100
+shot green_village

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Grass is green: the map painted the dirt under it. Maps you already have are repaired, and refined as you walk past places again.
+
 ## 0.2.1
 
 - The dive is one smooth movement: the world and the map blend into each other through drifting clouds.

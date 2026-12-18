@@ -34,12 +34,12 @@ public final class ChunkSampler {
             }
         }
 
-        // surfaces and water, 8 by 8
+        // surfaces and water, 8 by 8 (a chunk's getHeight is the top block itself, a level's is the space above it)
         for (int j = 0; j < 8; j++) {
             for (int i = 0; i < 8; i++) {
                 int x = i * 2 + (((i + j) & 1) == 0 ? 0 : 1), z = j * 2 + (((i * 3 + j) & 1) == 0 ? 1 : 0);
-                int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
-                int worldTop = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+                int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                int worldTop = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
                 pos.set(baseX + x, worldTop, baseZ + z);
                 BlockState surface = chunk.getBlockState(pos);
                 int code;
@@ -52,7 +52,7 @@ public final class ChunkSampler {
                     pos.set(baseX + x, top, baseZ + z);
                     BlockState state = chunk.getBlockState(pos);
                     if (!state.getFluidState().isEmpty() && state.getFluidState().is(FluidTags.WATER)) {
-                        int floor = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) - 1;
+                        int floor = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z);
                         depth = Math.clamp(top - floor, 1, 255);
                         code = net.minecraft.world.level.material.MapColor.WATER.id;
                     } else {

@@ -13,13 +13,14 @@ import java.util.Map;
 import java.util.UUID;
 import ol1v3.wayfarermap.data.ExploredArea;
 import ol1v3.wayfarermap.data.Landmark;
+import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.Pin;
 import ol1v3.wayfarermap.data.Rumour;
 import org.jspecify.annotations.Nullable;
 
 /** Everything the server keeps for one player's map. */
 public final class PlayerMap {
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
 
     public final Map<String, ExploredArea> areas = new HashMap<>();
     public final Map<String, List<Pin>> pins = new HashMap<>();
@@ -103,6 +104,12 @@ public final class PlayerMap {
         }
     }
 
+    /** Maps before version 3 saw the block under the surface: the dirt below the grass. Right until walked past again. */
+    private static void regrow(ChunkSummary chunk) {
+        for (int i = ChunkSummary.OFF_SURFACE; i < ChunkSummary.OFF_WATER; i++)
+            if (chunk.data[i] == net.minecraft.world.level.material.MapColor.DIRT.id) chunk.data[i] = (byte) net.minecraft.world.level.material.MapColor.GRASS.id;
+    }
+
     public static PlayerMap read(DataInput in) throws IOException {
         PlayerMap map = new PlayerMap();
         int version = in.readInt();
@@ -111,6 +118,7 @@ public final class PlayerMap {
         map.nextPinId = in.readInt();
         int areas = in.readInt();
         for (int i = 0; i < areas; i++) map.areas.put(in.readUTF(), ExploredArea.read(in));
+        if (version < 3) for (ExploredArea area : map.areas.values()) for (ChunkSummary chunk : area.chunks.values()) regrow(chunk);
         int pinDims = in.readInt();
         for (int i = 0; i < pinDims; i++) {
             String dim = in.readUTF();
