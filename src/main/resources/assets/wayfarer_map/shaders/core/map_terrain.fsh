@@ -87,13 +87,28 @@ void main() {
 
     int shape = int(kind.x + 0.5);
     float risen = shape == 0 ? vertexColor.b : 1.0;
+    float elevation = shape == 0 ? kind.y / 16.0 : 0.0;
     vec2 screen = gl_FragCoord.xy / ScreenSize;
+    // how far apart the painting's texels lie here, along and across: on land seen edge-on the far one would pick a mip
+    // so coarse that slopes smear and ridges let the paper through, so lean to the near one
+    vec2 gx = dFdx(w), gy = dFdy(w);
+    float wide = max(length(gx), length(gy)), narrow = min(length(gx), length(gy));
+    float lod = min(max(0.0, log2(max(max(narrow, wide * mix(1.0, 0.25, risen)), 0.001))), mix(8.0, 2.0, risen));
     vec4 mask = texture(Sampler1, (local * 127.0 + 0.5) / 128.0);
     float explored = mask.r;
     vec4 paint;
     float cover = 1.0;
     if (shape == 0) {
-        paint = texture(Sampler0, (local * 255.0 + 0.5) / 256.0);
+        vec2 at = local;
+        if (risen > 0.0) {
+            // a steep side is a thin strip of painting pulled tall: ragged brushwork, laid over the slope's own height,
+            // breaks up the streaks (not at the region's edge, where the neighbour must match)
+            vec2 side = min(local, 1.0 - local);
+            vec2 slope = vec2(w.x, w.y + elevation * 1.5);
+            vec2 ragged = vec2(texture(Sampler2, slope / 60.0).g, texture(Sampler2, slope / 60.0 + 0.4).g) - 0.5;
+            at += ragged * risen * smoothstep(0.0, 0.03, min(side.x, side.y)) * smoothstep(0.2, 0.8, across.x) * 5.0 / 256.0;
+        }
+        paint = textureLod(Sampler0, (at * 255.0 + 0.5) / 256.0, lod);
     } else {
         vec4 drawn = tree(across, shape, kind.y, vertexColor.rgb);
         paint = vec4(drawn.rgb, 0.0);
@@ -117,9 +132,10 @@ void main() {
 
     // close up the brush shows: dabs and dry strokes finer than the painting itself
     if (risen > 0.0 && shape == 0) {
-        float dab = texture(Sampler2, w / 64.0).g - 0.5;
-        float stroke = texture(Sampler2, vec2(w.x / 22.0 + w.y / 60.0, w.y / 78.0)).b - 0.5;
-        float bristle = texture(Sampler2, vec2(w.x / 9.0, w.y / 30.0)).a - 0.5;
+        vec2 b = vec2(w.x, w.y + elevation * 1.5);
+        float dab = texture(Sampler2, b / 64.0).g - 0.5;
+        float stroke = texture(Sampler2, vec2(b.x / 22.0 + b.y / 60.0, b.y / 78.0)).b - 0.5;
+        float bristle = texture(Sampler2, vec2(b.x / 9.0, b.y / 30.0)).a - 0.5;
         color *= 1.0 + (dab * 0.26 + stroke * 0.16 + bristle * 0.30) * risen * (1.0 - water * 0.7);
     }
 

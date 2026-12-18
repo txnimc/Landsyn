@@ -75,7 +75,7 @@ public final class Checks implements CheckSet {
             return ol1v3.comparator.api.Checks.result(true, "map open at the player, " + arg.trim());
         });
 
-        // java dive <0..1>: the way between the world and the map, frozen at one moment (0.45 is inside the cloud)
+        // java dive <0..1>: the way between the world and the map, frozen at one moment (world and map blend from 0.30 to 0.62)
         ol1v3.comparator.api.Checks.registerWithArgument("dive", arg -> {
             boolean possible = Dive.possible();
             if (!(Minecraft.getInstance().gui.screen() instanceof MapScreen)) Minecraft.getInstance().gui.setScreen(new MapScreen());

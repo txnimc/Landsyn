@@ -11,7 +11,8 @@ import org.joml.Matrix3x2fc;
 /**
  * One piece of the map for the gui renderer, in the entity vertex format, which has room for everything the shaders
  * want: UV0 world position in region units, Color.rg the place within the region (Color.b how far the land has
- * risen), Normal.xy the place across a sprite (-1 to 1), UV1.x what kind of thing it is, UV1.y a free number, UV2 the
+ * risen), Normal.xy the place across a sprite (-1 to 1; land: x is how steep it is), UV1.x what kind of thing it is, UV1.y a free number (land: its
+ * height in 1/16 blocks), UV2 the
  * {@link Mood}. Color.a fades it all.
  */
 public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRectangle scissorArea, ScreenRectangle bounds,
@@ -80,14 +81,16 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
         }
         float[] heights = region.heights;
         return out -> {
-            int step = view.zoom() > 0.62f ? 2 : 1; // in cells of 4 blocks
+            int step = view.zoom() > 0.62f ? 4 : view.zoom() > 0.5f ? 2 : 1; // in cells of the height grid
             int n = RegionPainter.HEIGHTS - 1, count = n / step;
             int risen = Math.round(view.relief() * 255);
             float[] ax = new float[count + 1], ay = new float[count + 1], bx = new float[count + 1], by = new float[count + 1];
+            int[] ah = new int[count + 1], bh = new int[count + 1];
+            float[] as = new float[count + 1], bs = new float[count + 1];
             int from = count * band / BANDS, to = count * (band + 1) / BANDS;
-            row(view, heights, ox, oz, from * step, step, ax, ay);
+            row(view, heights, ox, oz, from * step, step, ax, ay, ah, as);
             for (int j = from; j < to; j++) {
-                row(view, heights, ox, oz, (j + 1) * step, step, bx, by);
+                row(view, heights, ox, oz, (j + 1) * step, step, bx, by, bh, bs);
                 int v0 = 255 * j / count, v1 = 255 * (j + 1) / count;
                 for (int i = 0; i < count; i++) {
                     if (Math.max(Math.max(ax[i], ax[i + 1]), Math.max(bx[i], bx[i + 1])) < 0 || Math.min(Math.min(ax[i], ax[i + 1]), Math.min(bx[i], bx[i + 1])) > width
@@ -96,12 +99,18 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
                     int u0 = 255 * i / count, u1 = 255 * (i + 1) / count;
                     float fu0 = region.rx + i / (float) count, fu1 = region.rx + (i + 1) / (float) count;
                     float fv0 = region.rz + j / (float) count, fv1 = region.rz + (j + 1) / (float) count;
-                    vertex(out, pose, ax[i], ay[i], fu0, fv0, u0, v0, risen, alpha, 0, 0, LAND, 0, mood);
-                    vertex(out, pose, bx[i], by[i], fu0, fv1, u0, v1, risen, alpha, 0, 0, LAND, 0, mood);
-                    vertex(out, pose, bx[i + 1], by[i + 1], fu1, fv1, u1, v1, risen, alpha, 0, 0, LAND, 0, mood);
-                    vertex(out, pose, ax[i + 1], ay[i + 1], fu1, fv0, u1, v0, risen, alpha, 0, 0, LAND, 0, mood);
+                    vertex(out, pose, ax[i], ay[i], fu0, fv0, u0, v0, risen, alpha, as[i], 0, LAND, ah[i], mood);
+                    vertex(out, pose, bx[i], by[i], fu0, fv1, u0, v1, risen, alpha, bs[i], 0, LAND, bh[i], mood);
+                    vertex(out, pose, bx[i + 1], by[i + 1], fu1, fv1, u1, v1, risen, alpha, bs[i + 1], 0, LAND, bh[i + 1], mood);
+                    vertex(out, pose, ax[i + 1], ay[i + 1], fu1, fv0, u1, v0, risen, alpha, as[i + 1], 0, LAND, ah[i + 1], mood);
                 }
                 float[] sx = ax, sy = ay;
+                int[] sh = ah;
+                ah = bh;
+                bh = sh;
+                float[] ss = as;
+                as = bs;
+                bs = ss;
                 ax = bx;
                 ay = by;
                 bx = sx;
@@ -141,11 +150,16 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
         return new ScreenRectangle((int) Math.floor(x0), (int) Math.floor(y0), (int) Math.ceil(x1 - x0) + 2, (int) Math.ceil(y1 - y0) + 2);
     }
 
-    private static void row(MapView view, float[] heights, double ox, double oz, int cell, int step, float[] xs, float[] ys) {
-        double wz = oz + cell * 4;
+    private static void row(MapView view, float[] heights, double ox, double oz, int cell, int step, float[] xs, float[] ys, int[] hs, float[] steep) {
+        double wz = oz + cell * RegionPainter.CELL;
+        int n = RegionPainter.HEIGHTS, up = Math.max(cell - 1, 0) * n, down = Math.min(cell + 1, n - 1) * n;
         for (int i = 0; i < xs.length; i++) {
-            float h = view.rise(heights[i * step + cell * RegionPainter.HEIGHTS]);
-            xs[i] = view.x(ox + i * step * 4, wz, h);
+            float ground = heights[i * step + cell * RegionPainter.HEIGHTS], h = view.rise(ground);
+            hs[i] = Math.round(ground * 16);
+            int at = i * step;
+            float dx = heights[Math.min(at + 1, n - 1) + cell * n] - heights[Math.max(at - 1, 0) + cell * n], dz = heights[at + down] - heights[at + up];
+            steep[i] = Math.min(1f, (float) Math.sqrt(dx * dx + dz * dz) / (4f * RegionPainter.CELL));
+            xs[i] = view.x(ox + i * step * RegionPainter.CELL, wz, h);
             ys[i] = view.y(wz, h);
         }
     }

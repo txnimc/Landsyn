@@ -41,8 +41,8 @@ import org.jspecify.annotations.Nullable;
  */
 public class MapScreen extends Screen {
     private static final float MIN_ZOOM = 0.2f, MAX_ZOOM = 16f;
-    /** The zoom at the cloud, where the map and the world change places. */
-    private static final float CLOUD_ZOOM = 0.15f;
+    /** The zoom at which the map comes through the clouds: about as close as the world is then. */
+    private static final float CLOUD_ZOOM = 0.2f;
     /** Indoors there is no dive: a short fade, and a zoom out to the remembered zoom around where you stand. */
     private static final float FADE_MS = 50f, OPEN_MS = 420f, OPEN_START = 0.6f;
     private static final int TEXT = 0xFFF2EBDD, TEXT_DIM = 0xCCE8DFCC;
@@ -212,7 +212,9 @@ public class MapScreen extends Screen {
         if (Dive.running()) {
             float t = Dive.reveal();
             float far = closing ? closeZoom : zoom;
-            view = CLOUD_ZOOM * (float) Math.pow(far / CLOUD_ZOOM, t);
+            float near = Math.min(CLOUD_ZOOM, far * 0.7f);
+            view = near * (float) Math.pow(far / near, t);
+            alpha = Dive.map();
             if (closing) {
                 double k = t * t * (3 - 2 * t);
                 centerX = Mth.lerp(k, playerX(), closeX);
@@ -221,7 +223,7 @@ public class MapScreen extends Screen {
                 centerX = playerX();
                 centerZ = playerZ();
             }
-            ui = Math.clamp((t - 0.7f) / 0.28f, 0f, 1f);
+            ui = Math.clamp((Dive.at() - 0.78f) / 0.2f, 0f, 1f);
         } else if (opening) {
             float ms = (now - openedAt) / 1_000_000f;
             alpha = Math.clamp(ms / FADE_MS, 0f, 1f);
@@ -281,7 +283,7 @@ public class MapScreen extends Screen {
             ProceduralTextures.repeat(), ProceduralTextures.repeat(), ProceduralTextures.repeat());
         int opaque = Math.round(255 * alpha);
 
-        if (!Dive.inWorld()) {
+        if (Dive.map() > 0) {
             submit(g, new MapMesh(MapPipelines.PAPER, noises, screen, screen, MapMesh.paper(pose, eye, mood, width, height, opaque)));
             if (ClientMap.mappable) {
                 drawMonsters(g);
@@ -292,7 +294,7 @@ public class MapScreen extends Screen {
             if (ui > 0) drawInterface(g);
             super.extractRenderState(g);
         } else {
-            // paint the land on the far side of the cloud while still on this one
+            // paint the land while the map is not there yet
             RegionCache.prepare(playerX(), playerZ());
         }
         float veil = Dive.veil();

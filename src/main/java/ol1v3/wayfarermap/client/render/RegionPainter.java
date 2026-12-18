@@ -25,7 +25,7 @@ public final class RegionPainter {
     public static final int MASK = REGION_BLOCKS / 2;
     private static final int MASK_CHUNK = 8, MASK_FIELD = GRID * MASK_CHUNK;
     /** Points along a side of the relief grid, 4 blocks apart, both ends included. */
-    public static final int HEIGHTS = REGION_BLOCKS / 4 + 1;
+    public static final int CELL = 2, HEIGHTS = REGION_BLOCKS / CELL + 1;
     /** Numbers per tree in {@link Result#trees}. */
     public static final int TREE = 5;
 
@@ -35,7 +35,7 @@ public final class RegionPainter {
      */
     private static final float PAINT_STEP = REGION_BLOCKS / (float) (REGION_BLOCKS - 1), MASK_STEP = REGION_BLOCKS / (float) (MASK - 1);
 
-    private static final int BORDER = 4;
+    private static final int BORDER = 6;
     private static final int FIELD = REGION_BLOCKS + 2 * BORDER;
 
     private static final int COAST = 0x3a2a1c;
@@ -552,13 +552,13 @@ public final class RegionPainter {
 
     // ---- relief ----
 
-    /** Ground above the sea on a 4-block grid, sinking back to the paper at the edge of what is known. */
+    /** Ground above the sea on a grid of {@link #CELL} blocks, sinking back to the paper at the edge of what is known. */
     private float[] relief(float[] heights, float[] explored) {
         float[] out = new float[HEIGHTS * HEIGHTS];
         for (int z = 0; z < HEIGHTS; z++) {
             for (int x = 0; x < HEIGHTS; x++) {
-                float m = explored[MARGIN * MASK_CHUNK + x * 2 + (MARGIN * MASK_CHUNK + z * 2) * MASK_FIELD];
-                float h = heights[BORDER + x * 4 + (BORDER + z * 4) * FIELD] - s.seaLevel;
+                float m = explored[MARGIN * MASK_CHUNK + x * CELL / 2 + (MARGIN * MASK_CHUNK + z * CELL / 2) * MASK_FIELD];
+                float h = heights[BORDER + x * CELL + (BORDER + z * CELL) * FIELD] - s.seaLevel;
                 out[x + z * HEIGHTS] = Math.max(h, -4) * smoothstep(0.4f, 0.8f, m);
             }
         }
@@ -567,7 +567,7 @@ public final class RegionPainter {
 
     /** The ground at a place within the region, from {@link Result#heights}. */
     public static float sample(float[] heights, float x, float z) {
-        float gx = Math.clamp(x / 4f, 0f, HEIGHTS - 1.001f), gz = Math.clamp(z / 4f, 0f, HEIGHTS - 1.001f);
+        float gx = Math.clamp(x / CELL, 0f, HEIGHTS - 1.001f), gz = Math.clamp(z / CELL, 0f, HEIGHTS - 1.001f);
         int i = (int) gx, j = (int) gz, at = i + j * HEIGHTS;
         return lerp(lerp(heights[at], heights[at + 1], gx - i), lerp(heights[at + HEIGHTS], heights[at + HEIGHTS + 1], gx - i), gz - j);
     }

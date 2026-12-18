@@ -1,0 +1,56 @@
+# The dive moment by moment, to judge how the clouds blend the world into the map.
+
+hud off
+cmd time set 6000
+cmd weather clear
+cmd gamemode creative @a
+java map_server_ready
+cmd execute as @p positioned 608 100 -240 run spreadplayers 608 -240 0 6 false @s
+wait 100
+java map_here 1.1
+wait 120
+close
+wait 60
+java dive 0.1
+wait 6
+shot dive_10
+java dive 0.2
+wait 6
+shot dive_20
+java dive 0.3
+wait 6
+shot dive_30
+java dive 0.38
+wait 6
+shot dive_38
+java dive 0.44
+wait 6
+shot dive_44
+java dive 0.5
+wait 6
+shot dive_50
+java dive 0.56
+wait 6
+shot dive_56
+java dive 0.62
+wait 6
+shot dive_62
+java dive 0.7
+wait 6
+shot dive_70
+java dive 0.8
+wait 6
+shot dive_80
+java dive 0.9
+wait 6
+shot dive_90
+close
+wait 40
+java open_map 64 -700 0.4
+wait 160
+java map_state
+shot ridges
+java open_map 64 -760 0.25
+wait 60
+java map_state
+shot ridges_near

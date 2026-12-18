@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- The dive is one smooth movement: the world and the map blend into each other through drifting clouds.
+- Sharper steep slopes, and no more light specks along ridges.
+
 ## 0.2.0
 
 - Zoom in and the land rises into painted relief; zoom further and you dive through the clouds back into the game.

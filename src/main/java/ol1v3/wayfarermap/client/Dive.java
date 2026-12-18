@@ -8,13 +8,14 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * The way between the world and the map: the view lifts out of the player, over their shoulder and up into a cloud;
- * behind the cloud the world is swapped for the map, which parts from the cloud close up and draws back. Closing runs
- * it the other way. {@link #at} is 0 in the body and 1 at the map; the swap is at {@link #SWAP}.
+ * The way between the world and the map, one movement that gathers speed and settles again: the view lifts out of the
+ * player and over their shoulder, and while it is still climbing the map comes through, already drawing back. Clouds
+ * drift over the stretch where both are there and blur them together; they never close up. Closing runs it the other
+ * way. {@link #at} is 0 in the body and 1 at the map; both are on screen from {@link #MAP_FROM} to {@link #WORLD_TO}.
  */
 public final class Dive {
-    public static final float SWAP = 0.45f;
-    private static final float OPEN_MS = 1250, CLOSE_MS = 1000;
+    public static final float MAP_FROM = 0.30f, WORLD_TO = 0.62f;
+    private static final float OPEN_MS = 1350, CLOSE_MS = 1100;
 
     private static boolean running;
     private static boolean down;
@@ -89,24 +90,29 @@ public final class Dive {
         return at;
     }
 
-    /** Whether the world is what is on screen, seen from somewhere on the way up. */
+    /** Whether the world is still to be seen, from somewhere on the way up. */
     public static boolean inWorld() {
-        return running && at < SWAP;
+        return running && at < WORLD_TO;
+    }
+
+    /** How far the map has come through, 0 to 1. */
+    static float map() {
+        return running ? smooth((at - MAP_FROM) / (WORLD_TO - MAP_FROM)) : 1;
     }
 
     /** How far the map has drawn back from the cloud, 0 to 1. */
     static float reveal() {
         if (!running) return 1;
-        float t = Math.clamp((at - SWAP) / (1 - SWAP), 0f, 1f);
-        // slow first, so the risen land is seen before it lies down into a map
-        return t * t * (3 - 2 * t);
+        float t = Math.clamp((at - MAP_FROM) / (1 - MAP_FROM), 0f, 1f);
+        // at full speed from the start, taking over from the climb, then settling
+        return 1 - (float) Math.pow(1 - t, 2.3);
     }
 
     /** How thick the cloud is. */
     static float veil() {
         if (!running) return 0;
-        float off = at - SWAP;
-        return off < 0 ? smooth((off + 0.30f) / 0.24f) : 1 - smooth((off - 0.03f) / 0.2f);
+        // one long swell, thickest where world and map are half and half
+        return at < 0.47f ? smooth((at - 0.10f) / 0.37f) : 1 - smooth((at - 0.47f) / 0.41f);
     }
 
     static float wind() {
@@ -123,19 +129,19 @@ public final class Dive {
     }
 
     public static Pose pose(Entity entity, Vec3 eye, float yaw, float pitch) {
-        float t = Math.clamp(at / SWAP, 0f, 1f);
-        float rise = t * t * t;
+        float t = Math.clamp(at / WORLD_TO, 0f, 1f);
+        float rise = (float) Math.pow(t, 2.3);
         float back = smooth(t * 1.6f) * 4.2f + rise * 26;
         double a = Math.toRadians(yaw);
         // behind the right shoulder first, then up and away
         double side = Math.sin(Math.PI * Math.clamp(t * 1.3f, 0f, 1f)) * 0.9;
-        Vec3 behind = new Vec3(Math.sin(a) * back - Math.cos(a) * side, smooth(t * 1.6f) * 1.3 + rise * 85, -Math.cos(a) * back - Math.sin(a) * side);
+        Vec3 behind = new Vec3(Math.sin(a) * back - Math.cos(a) * side, smooth(t * 1.6f) * 1.3 + rise * 110, -Math.cos(a) * back - Math.sin(a) * side);
         Vec3 target = eye.add(behind);
         HitResult hit = entity.level().clip(new ClipContext(eye, target, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
         if (hit.getType() != HitResult.Type.MISS) {
             // a wall or a branch behind: stay this side of it, and go up from there
             Vec3 near = eye.lerp(hit.getLocation(), 0.8);
-            target = new Vec3(near.x, Math.max(near.y, eye.y + rise * 85), near.z);
+            target = new Vec3(near.x, Math.max(near.y, eye.y + rise * 110), near.z);
         }
         float look = smooth(t * 1.15f);
         return new Pose(target, yaw, pitch + (46 - pitch) * look);

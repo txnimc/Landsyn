@@ -19,7 +19,7 @@ layout(location = 6) in vec4 mood;
 
 layout(location = 0) out vec4 fragColor;
 
-// The clouds you pass through between the world and the map. vertexColor.a: how thick; kind.y: how far through (0..1000),
+// The clouds drifting over the blend of world and map: thick enough to blur the two together, never a white wall. vertexColor.a: how thick; kind.y: how far through (0..1000),
 // which makes them rush past.
 void main() {
     vec2 p = (gl_FragCoord.xy / ScreenSize - 0.5) * vec2(ScreenSize.x / ScreenSize.y, 1.0);
@@ -38,9 +38,8 @@ void main() {
         weight += w;
     }
     float n = sum / max(weight, 0.001);
-    float edge = 1.12 - thick * 1.35;
-    float a = smoothstep(edge, edge + 0.34, n + length(p) * 0.16 * (1.0 - thick));
-    a = mix(a, 1.0, smoothstep(0.86, 1.0, thick));
+    float edge = 0.86 - thick * 0.72;
+    float a = smoothstep(edge, edge + 0.5, n) * (0.25 + 0.65 * thick);
     vec3 color = mix(vec3(0.70, 0.71, 0.73), vec3(0.97, 0.955, 0.925), smoothstep(0.25, 0.75, n));
     color = mix(color, color * vec3(0.62, 0.64, 0.68), mood.y * 0.6 + mood.w * 0.3);
     color = mix(color, color * vec3(1.02, 0.84, 0.74), mood.z);
