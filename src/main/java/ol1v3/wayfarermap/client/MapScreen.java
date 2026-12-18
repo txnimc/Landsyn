@@ -61,7 +61,6 @@ public class MapScreen extends Screen {
     private long openedAt = System.nanoTime(), lastFrame = openedAt;
     private boolean opening;
     private boolean closing;
-    private double closeX, closeZ;
     /** Overall, and of the buttons and texts. */
     private float alpha = 1, ui = 1;
 
@@ -77,7 +76,6 @@ public class MapScreen extends Screen {
         Sketches.reload();
         if (ClientMap.mappable && Dive.possible()) {
             Dive.up(zoom);
-            view = Dive.zoom();
         } else {
             opening = true;
             alpha = 0;
@@ -106,9 +104,7 @@ public class MapScreen extends Screen {
         cancelPin();
         closing = true;
         opening = false;
-        closeX = centerX;
-        closeZ = centerZ;
-        Dive.down(view);
+        Dive.down(view, centerX, centerZ);
         MapSounds.close();
     }
 
@@ -154,7 +150,7 @@ public class MapScreen extends Screen {
     }
 
     private MapView look() {
-        return MapView.of(width, height, centerX, centerZ, ground, view, MapView.steepness(Dive.alone()));
+        return MapView.of(width, height, centerX, centerZ, ground, view);
     }
 
     private MapView eye() {
@@ -172,21 +168,19 @@ public class MapScreen extends Screen {
     }
 
     private float screenY(double wx, double wz) {
-        return eye().y(wz, rise(wx, wz));
+        return eye().y(wx, wz, rise(wx, wz));
     }
 
     /** The spot in the world under a point of the screen, on the ground there. */
     private double[] world(double sx, double sy) {
         MapView v = eye();
         float h = v.rise(0);
-        double wx = 0, wz = 0;
-        for (int i = 0; i < 6; i++) {
-            wz = v.worldZ(sy, h);
-            wx = v.worldX(sx, wz, h);
-            if (v.relief() <= 0) break;
-            h = (h + rise(wx, wz)) / 2;
+        double[] at = v.world(sx, sy, h);
+        for (int i = 0; i < 5 && v.relief() > 0; i++) {
+            h = (h + rise(at[0], at[1])) / 2;
+            at = v.world(sx, sy, h);
         }
-        return new double[] {wx, wz};
+        return at;
     }
 
     private boolean onScreen(double x, double y, double margin) {
@@ -206,13 +200,15 @@ public class MapScreen extends Screen {
         }
         if (arrived) arrive();
         if (Dive.running()) {
-            view = Dive.zoom();
+            // the same eye as the game's camera
             alpha = Dive.map();
-            // while the world is there too, both look at the player
-            float k = closing ? Dive.alone() : 0;
-            centerX = Mth.lerp(k, Dive.x(), closeX);
-            centerZ = Mth.lerp(k, Dive.z(), closeZ);
             ui = Math.clamp((Dive.at() - 0.78f) / 0.2f, 0f, 1f);
+            eye = Dive.view(width, height);
+            centerX = eye.centerX();
+            centerZ = eye.centerZ();
+            view = eye.zoom();
+            ground = RegionCache.ground(centerX, centerZ);
+            return;
         } else if (opening) {
             float ms = (now - openedAt) / 1_000_000f;
             alpha = Math.clamp(ms / FADE_MS, 0f, 1f);
@@ -227,18 +223,17 @@ public class MapScreen extends Screen {
                 // towards the wanted zoom, keeping the spot under the cursor where it is
                 eye = look();
                 float h = eye.rise(0);
-                double wz = eye.worldZ(anchorY, h), wx = eye.worldX(anchorX, wz, h);
+                double[] before = eye.world(anchorX, anchorY, h);
                 view *= (float) Math.pow(zoom / view, 1 - Math.exp(-seconds * 13));
                 if (Math.abs(view / zoom - 1) < 0.002f) view = zoom;
                 eye = look();
-                h = eye.rise(0);
-                double wz2 = eye.worldZ(anchorY, h);
-                centerX += wx - eye.worldX(anchorX, wz2, h);
-                centerZ += wz - wz2;
+                double[] after = eye.world(anchorX, anchorY, eye.rise(0));
+                centerX += before[0] - after[0];
+                centerZ += before[1] - after[1];
             }
         }
         float here = RegionCache.ground(centerX, centerZ);
-        ground = Dive.running() ? Dive.ground(here) : ground + (here - ground) * (1 - (float) Math.exp(-seconds * 6));
+        ground += (here - ground) * (1 - (float) Math.exp(-seconds * 6));
         eye = look();
     }
 
@@ -306,21 +301,33 @@ public class MapScreen extends Screen {
 
     private void drawRegions(GuiGraphicsExtractor g, Matrix3x2f pose, ScreenRectangle screen, GpuImage noise, int opaque) {
         int size = RegionPainter.REGION_BLOCKS;
-        // the ground in view is widest at the top; mountains south of the screen's edge can still reach into it
         float low = eye.rise(0);
-        double z0 = eye.worldZ(0, low), z1 = eye.worldZ(height, low) + eye.relief() * 90;
-        double x0 = eye.worldX(0, z0, low), x1 = eye.worldX(width, z0, low);
-        int rx0 = (int) Math.floor(x0 / size), rx1 = (int) Math.floor(x1 / size);
-        int rz0 = (int) Math.floor(z0 / size), rz1 = (int) Math.floor(z1 / size);
-        int middle = (int) Math.floor(centerX / size);
-        for (int rz = rz0; rz <= rz1; rz++) {
-            // from the sides to the middle: what stands nearer the middle leans over what is further out
+        double x0 = Double.MAX_VALUE, z0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, z1 = -Double.MAX_VALUE;
+        for (int k = 0; k < 4; k++) {
+            double[] at = eye.world((k & 1) * width, (k >> 1) * height, low);
+            // mountains just below the screen's edge can still reach into it
+            if (k > 1) {
+                at[0] -= eye.rightZ() * eye.relief() * 90;
+                at[1] += eye.rightX() * eye.relief() * 90;
+            }
+            x0 = Math.min(x0, at[0]);
+            x1 = Math.max(x1, at[0]);
+            z0 = Math.min(z0, at[1]);
+            z1 = Math.max(z1, at[1]);
+        }
+        boolean alongZ = eye.stripsAlongZ(), up = eye.nearerUp();
+        // strips of regions from far to near, each from the sides to where the camera stands: what is nearer leans over
+        int over0 = (int) Math.floor((alongZ ? x0 : z0) / size), over1 = (int) Math.floor((alongZ ? x1 : z1) / size);
+        int along0 = (int) Math.floor((alongZ ? z0 : x0) / size), along1 = (int) Math.floor((alongZ ? z1 : x1) / size);
+        int middle = Math.clamp((int) Math.floor(eye.standing() / size), along0, along1);
+        for (int n = over0; n <= over1; n++) {
+            int over = up ? n : over1 + over0 - n;
             List<RegionCache.Region> row = new ArrayList<>();
-            for (int d = Math.max(middle - rx0, rx1 - middle); d >= 0; d--) {
+            for (int d = Math.max(middle - along0, along1 - middle); d >= 0; d--) {
                 for (int side = d == 0 ? 1 : -1; side <= 1; side += 2) {
-                    int rx = middle + d * side;
-                    if (rx < rx0 || rx > rx1) continue;
-                    RegionCache.Region region = RegionCache.get(rx, rz);
+                    int along = middle + d * side;
+                    if (along < along0 || along > along1) continue;
+                    RegionCache.Region region = alongZ ? RegionCache.get(over, along) : RegionCache.get(along, over);
                     if (region != null && region.ready()) row.add(region);
                 }
             }
@@ -374,8 +381,10 @@ public class MapScreen extends Screen {
         // a few birds, each flock circling its own patch of land
         int cell = 360;
         float time = seconds();
-        int gx0 = Math.floorDiv((int) (centerX - width * view / 2), cell), gx1 = Math.floorDiv((int) (centerX + width * view / 2), cell);
-        int gz0 = Math.floorDiv((int) (centerZ - height * view / 2), cell), gz1 = Math.floorDiv((int) (centerZ + height * view / 2), cell);
+        double wide = width * view / 2, high = height * view / 2;
+        if (eye.yaw() != 180) wide = high = Math.hypot(wide, high);
+        int gx0 = Math.floorDiv((int) (centerX - wide), cell), gx1 = Math.floorDiv((int) (centerX + wide), cell);
+        int gz0 = Math.floorDiv((int) (centerZ - high), cell), gz1 = Math.floorDiv((int) (centerZ + high), cell);
         for (int gz = gz0; gz <= gz1; gz++) {
             for (int gx = gx0; gx <= gx1; gx++) {
                 if (Noise.rand(gx, gz, 811) > 0.7f) continue;
@@ -390,7 +399,7 @@ public class MapScreen extends Screen {
                     float s = Math.clamp(3.4f / view, 2.2f, 6.5f) * (0.8f + 0.4f * Noise.rand(b, gx + gz, 818));
                     // some beats, then a glide
                     float beat = (time * 1.9f + b * 0.37f) % 1, rest = Math.floorMod((int) (time * 1.9f + b * 0.37f), 5) > 2 ? 0 : beat;
-                    mark(g, noises, pose, eye.x(bx, bz, h), eye.y(bz, h), s, s, 4, Math.round(rest * 1000), fade(0xE0281E18));
+                    mark(g, noises, pose, eye.x(bx, bz, h), eye.y(bx, bz, h), s, s, 4, Math.round(rest * 1000), fade(0xE0281E18));
                 }
             }
         }
@@ -451,11 +460,11 @@ public class MapScreen extends Screen {
         }
         for (ClientMap.OtherPlayer other : ClientMap.players) {
             float x = screenX(other.x(), other.z()), y = screenY(other.x(), other.z());
-            iconAt(g, icon("other_player"), x, y, 10, 0xFFE9E2D0, other.yaw() + 180f);
+            iconAt(g, icon("other_player"), x, y, 10, 0xFFE9E2D0, other.yaw() - eye.yaw());
             label(g, Component.literal(other.name()), x, y + 7);
         }
         var player = Minecraft.getInstance().player;
-        if (player != null) icon(g, "player", player.getX(), player.getZ(), 12, 0xFFFFFFFF, player.getYRot() + 180f);
+        if (player != null) icon(g, "player", player.getX(), player.getZ(), 12, 0xFFFFFFFF, player.getYRot() - eye.yaw());
 
         long now = System.nanoTime() / 1_000_000;
         ClientMap.PINGS.removeIf(ping -> now - ping.at() > ClientMap.Ping.LIFE);
@@ -560,7 +569,11 @@ public class MapScreen extends Screen {
 
     /** A compass rose and a scale, in ink, top left. The scale only means something while the map lies flat. */
     private void drawFurniture(GuiGraphicsExtractor g) {
-        g.blit(GuiPipeline.TEXTURED, Sketches.sketch("compass"), 10, 6, 0, 0, 50, 50, 64, 64, 64, 64, fadeUi(0xFFFFFFFF));
+        g.pose().pushMatrix();
+        g.pose().translate(35, 31);
+        g.pose().rotate((180 - eye.yaw()) * Mth.DEG_TO_RAD);
+        g.blit(GuiPipeline.TEXTURED, Sketches.sketch("compass"), -25, -25, 0, 0, 50, 50, 64, 64, 64, 64, fadeUi(0xFFFFFFFF));
+        g.pose().popMatrix();
         float flat = ui * (1 - Math.clamp(eye.relief() * 4, 0f, 1f));
         if (flat <= 0.02f) return;
         int blocks = 10;
@@ -746,9 +759,9 @@ public class MapScreen extends Screen {
         // the ground follows the hand, also where it lies tilted
         MapView v = eye();
         float h = v.rise(0);
-        double z0 = v.worldZ(event.y() - dy, h), z1 = v.worldZ(event.y(), h);
-        centerX -= v.worldX(event.x(), z1, h) - v.worldX(event.x() - dx, z0, h);
-        centerZ -= z1 - z0;
+        double[] from = v.world(event.x() - dx, event.y() - dy, h), to = v.world(event.x(), event.y(), h);
+        centerX -= to[0] - from[0];
+        centerZ -= to[1] - from[1];
         eye = look();
         return true;
     }

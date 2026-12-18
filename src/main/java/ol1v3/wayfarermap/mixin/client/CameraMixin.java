@@ -34,19 +34,20 @@ public abstract class CameraMixin {
     /** Before anything of the camera is worked out: the dive's next moment. */
     @Inject(method = "calculateFov", at = @At("HEAD"))
     private void wayfarer_map$frame(float partialTicks, CallbackInfoReturnable<Float> cir) {
-        Dive.frame(entity, partialTicks);
+        Dive.frame();
     }
 
     @Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
     private void wayfarer_map$fov(float partialTicks, CallbackInfoReturnable<Float> cir) {
-        if (Dive.inWorld()) cir.setReturnValue(Dive.fov(cir.getReturnValueF()));
+        if (Dive.running()) cir.setReturnValue(Dive.fov(cir.getReturnValueF()));
     }
 
     @Inject(method = "alignWithEntity", at = @At("TAIL"))
     private void wayfarer_map$dive(float partialTicks, CallbackInfo ci) {
-        if (!Dive.inWorld() || entity == null) return;
+        if (entity == null) return;
         Vec3 from = position;
-        Dive.Pose pose = Dive.pose(entity, from, yRot, xRot);
+        Dive.Pose pose = Dive.pose(entity, partialTicks, from, yRot, xRot);
+        if (pose == null) return;
         setRotation(pose.yaw(), pose.pitch());
         setPosition(pose.position());
         // far enough out to see the player's own body

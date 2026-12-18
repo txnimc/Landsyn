@@ -28,8 +28,8 @@ public final class RegionCache {
         float[] heights, trees;
         /** The highest ground, for how much screen the region can cover. */
         float top;
-        /** Where each band's trees start in {@link #trees}; one more entry for the end. */
-        final int[] bandTrees = new int[MapMesh.BANDS + 1];
+        /** From each of the four sides, see {@link #order}; made when first looked at from there. */
+        private final TreeOrder[] orders = new TreeOrder[4];
         boolean dirty = true;
         boolean painting;
         int stamp;
@@ -51,10 +51,41 @@ public final class RegionCache {
             return paint != null;
         }
 
+        /** The trees from the furthest to the nearest, for a {@link MapView} with these strips. */
+        TreeOrder order(boolean stripsAlongZ, boolean nearerUp) {
+            int side = (stripsAlongZ ? 2 : 0) + (nearerUp ? 0 : 1);
+            if (orders[side] == null) orders[side] = TreeOrder.of(trees, stripsAlongZ ? 0 : 1, nearerUp);
+            return orders[side];
+        }
+
         void close() {
             if (paint != null) paint.close();
             if (mask != null) mask.close();
             paint = mask = null;
+        }
+    }
+
+    /** Where in the list of trees each one starts, furthest first, and where in that each band begins (and the last ends). */
+    record TreeOrder(int[] trees, int[] bands) {
+        static TreeOrder of(float[] trees, int coordinate, boolean nearerUp) {
+            float size = RegionPainter.REGION_BLOCKS;
+            int count = trees.length / RegionPainter.TREE;
+            // how near, in 1/64 blocks, above the index: sorts without boxing
+            long[] keys = new long[count];
+            for (int i = 0; i < count; i++) {
+                float at = Math.clamp(trees[i * RegionPainter.TREE + coordinate], 0f, size - 0.1f);
+                keys[i] = (long) ((nearerUp ? at : size - 0.1f - at) * 64) << 32 | i;
+            }
+            java.util.Arrays.sort(keys);
+            int[] sorted = new int[count], bands = new int[MapMesh.BANDS + 1];
+            int band = 0;
+            for (int i = 0; i < count; i++) {
+                int in = (int) ((keys[i] >>> 32) / 64f * MapMesh.BANDS / size);
+                while (band < in) bands[++band] = i;
+                sorted[i] = (int) keys[i] * RegionPainter.TREE;
+            }
+            while (band < MapMesh.BANDS) bands[++band] = count;
+            return new TreeOrder(sorted, bands);
         }
     }
 
@@ -151,10 +182,7 @@ public final class RegionCache {
                 r.trees = result.trees();
                 r.top = 0;
                 for (float h : r.heights) r.top = Math.max(r.top, h);
-                for (int band = 0, t = 0; band <= MapMesh.BANDS; band++) {
-                    while (t < r.trees.length && (band == MapMesh.BANDS || r.trees[t + 1] < band * (float) RegionPainter.REGION_BLOCKS / MapMesh.BANDS)) t += RegionPainter.TREE;
-                    r.bandTrees[band] = t;
-                }
+                java.util.Arrays.fill(r.orders, null);
             } catch (Exception e) {
                 WayfarerMap.LOG.error("Could not upload map region {},{}", r.rx, r.rz, e);
             }

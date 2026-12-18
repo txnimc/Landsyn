@@ -1,40 +1,63 @@
 package ol1v3.wayfarermap.client.render;
 
 /**
- * Where the map is looked at from: a spot in the world at the middle of the screen, blocks per gui pixel, and how far
- * the land has risen. Far out (relief 0) this is a flat map; coming closer the sheet tilts away and heights count, as
- * if leaning over a model on a table. North is always up, so drawing from north to south needs no depth buffer.
+ * Where the map is looked at from: a real camera {@link #distance} blocks from a spot in the world that is in the
+ * middle of the screen, {@link #tilt} degrees off straight down. Far out (relief 0) that is a flat map; coming closer
+ * the sheet tilts away and the land rises, as if leaning over a model on a table. A map at rest has north up; during
+ * the {@link ol1v3.wayfarermap.client.Dive} it has the direction of the game's own camera, which looks at the same spot
+ * from the same place, so the two pictures lie on each other whatever the camera does.
  * <p>
- * Heights are in blocks above the sea, already exaggerated. The view is that of a real camera {@link #distance} blocks
- * from the middle, north of which it looks, {@link #tilt} degrees off straight down: the dive puts the game's there.
+ * Heights are in blocks above the sea, already exaggerated.
+ *
+ * @param zoom   blocks per gui pixel in the middle of the screen
+ * @param relief how far the land has risen, 0 to 1: how it is painted and lit
+ * @param rising what its heights are multiplied by
+ * @param yaw    the direction looked in, as the game counts: 180 is north
+ * @param rightX the direction to the right of the screen, in the world
  */
-public record MapView(float midX, float midY, float screenHeight, double centerX, double centerZ, float centerHeight,
-                      float zoom, float relief, float rising, float tilt, float cos, float sin, float distance) {
+public record MapView(float midX, float midY, double centerX, double centerZ, float centerHeight, float zoom, float relief, float rising,
+                      float yaw, double rightX, double rightZ, float tilt, float cos, float sin, float distance) {
     /** Blocks per pixel where the land starts to rise, and where it has fully risen. */
     public static final float FLAT = 1.15f, RISEN = 0.4f;
     private static final float TILT = 52;
     private static final float EXAGGERATE = 1.5f;
-    /** How far off the camera is, in screen heights, and the field of view that makes, in degrees. */
+    /** How far off the camera of a map at rest is, in screen heights, and the field of view that makes, in degrees. */
     private static final float FOCAL = 1.35f;
     public static final float FOV = (float) Math.toDegrees(2 * Math.atan(0.5 / FOCAL));
 
+    /** A map at rest. */
     public static MapView of(int width, int height, double centerX, double centerZ, float centerGround, float zoom) {
-        return of(width, height, centerX, centerZ, centerGround, zoom, EXAGGERATE);
+        return looking(width, height, centerX, centerZ, centerGround * steepness(zoom), 180, tilt(zoom), distance(height, zoom), FOV, relief(zoom), steepness(zoom));
     }
 
-    /** {@code exaggerate}: how much steeper than life, 1 for the true heights. */
-    public static MapView of(int width, int height, double centerX, double centerZ, float centerGround, float zoom, float exaggerate) {
+    /** Any other view. */
+    public static MapView looking(int width, int height, double centerX, double centerZ, float centerHeight, float yaw, float tilt, float distance, float fov,
+                                  float relief, float rising) {
+        double lean = Math.toRadians(tilt), turn = Math.toRadians(yaw);
+        float zoom = (float) (distance * 2 * Math.tan(Math.toRadians(fov) / 2) / height);
+        // exactly, for a map at rest
+        double rightX = yaw == 180 ? 1 : -Math.cos(turn), rightZ = yaw == 180 ? 0 : -Math.sin(turn);
+        return new MapView(width / 2f, height / 2f, centerX, centerZ, centerHeight, zoom, relief, rising, yaw, rightX, rightZ, tilt,
+            (float) Math.cos(lean), (float) Math.sin(lean), distance);
+    }
+
+    /** How far the land has risen on a map at rest. */
+    public static float relief(float zoom) {
         float t = Math.clamp((FLAT - zoom) / (FLAT - RISEN), 0f, 1f);
-        float relief = t * t * (3 - 2 * t);
-        float degrees = TILT * relief;
-        double tilt = Math.toRadians(degrees);
-        return new MapView(width / 2f, height / 2f, height, centerX, centerZ, centerGround * exaggerate * relief, zoom, relief, exaggerate * relief, degrees,
-            (float) Math.cos(tilt), (float) Math.sin(tilt), height * zoom * FOCAL);
+        return t * t * (3 - 2 * t);
     }
 
-    /** The steepness of hills on a map at rest. */
-    public static float steepness(float alone) {
-        return 1 + (EXAGGERATE - 1) * alone;
+    public static float tilt(float zoom) {
+        return TILT * relief(zoom);
+    }
+
+    /** What heights are multiplied by on a map at rest. */
+    public static float steepness(float zoom) {
+        return EXAGGERATE * relief(zoom);
+    }
+
+    public static float distance(int height, float zoom) {
+        return height * zoom * FOCAL;
     }
 
     /** The height to project for ground this many blocks above the sea. */
@@ -42,33 +65,57 @@ public record MapView(float midX, float midY, float screenHeight, double centerX
         return ground * rising - centerHeight;
     }
 
-    private float perspective(double dz, float h) {
-        double toward = dz * sin + h * cos;
-        return (float) (distance / Math.max(distance * 0.12, distance - toward));
+    // ---- the world to the screen: first turned, so that "across" is to the right and "near" down the sheet ----
+
+    private double across(double wx, double wz) {
+        return (wx - centerX) * rightX + (wz - centerZ) * rightZ;
+    }
+
+    private double near(double wx, double wz) {
+        return (wz - centerZ) * rightX - (wx - centerX) * rightZ;
+    }
+
+    private float perspective(double near, float h) {
+        return (float) (distance / Math.max(distance * 0.12, distance - near * sin - h * cos));
     }
 
     /** Pixels per block at this spot. */
-    public float scale(double wz, float h) {
-        return perspective(wz - centerZ, h) / zoom;
+    public float scale(double wx, double wz, float h) {
+        return perspective(near(wx, wz), h) / zoom;
     }
 
     public float x(double wx, double wz, float h) {
-        return (float) (midX + (wx - centerX) * scale(wz, h));
+        return (float) (midX + across(wx, wz) * scale(wx, wz, h));
     }
 
-    public float y(double wz, float h) {
-        double dz = wz - centerZ;
-        return (float) (midY + (dz * cos - h * sin) * scale(wz, h));
+    public float y(double wx, double wz, float h) {
+        double near = near(wx, wz);
+        return (float) (midY + (near * cos - h * sin) * perspective(near, h) / zoom);
     }
 
-    /** The world z under a screen row, on a plane at height {@code h}. */
-    public double worldZ(double sy, float h) {
+    /** The spot in the world (x, z) under a point of the screen, on a plane at height {@code h}. */
+    public double[] world(double sx, double sy, float h) {
         double s = (sy - midY) * zoom;
         double below = distance * cos + s * sin;
-        return centerZ + (s * (distance - h * cos) + distance * h * sin) / Math.max(below, distance * 0.05);
+        double near = (s * (distance - h * cos) + distance * h * sin) / Math.max(below, distance * 0.05);
+        double across = (sx - midX) * zoom / perspective(near, h);
+        return new double[] {centerX + across * rightX - near * rightZ, centerZ + across * rightZ + near * rightX};
     }
 
-    public double worldX(double sx, double wz, float h) {
-        return centerX + (sx - midX) / scale(wz, h);
+    // ---- what is in front of what ----
+
+    /** Whether the land is drawn in strips along z, not along x: whichever lies more across the view. */
+    public boolean stripsAlongZ() {
+        return Math.abs(rightZ) > Math.abs(rightX) + 1e-6;
+    }
+
+    /** Whether strips come nearer with growing coordinates (looking north they do: the south is near). */
+    public boolean nearerUp() {
+        return stripsAlongZ() ? rightZ < 0 : rightX > 0;
+    }
+
+    /** Where the camera stands along the strips: what is closer to it is drawn over what is further to the sides. */
+    public double standing() {
+        return stripsAlongZ() ? centerZ + rightX * distance * sin : centerX - rightZ * distance * sin;
     }
 }

@@ -5,44 +5,65 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import ol1v3.wayfarermap.client.render.MapView;
+import ol1v3.wayfarermap.client.render.RegionCache;
+import org.jspecify.annotations.Nullable;
 
 /**
- * The way between the world and the map: one camera for both. It lifts out of the player, swings round to the north
- * and leans over to look down the way the map does; from {@link #ALIGNED} on it is exactly the map's own point of view,
- * so when the map fades in from {@link #MAP_FROM} to {@link #WORLD_TO} its hills lie on the real ones, and the two
- * draw back together. A thin cloud drifts over the blend. Closing runs it the other way. {@link #at} is 0 in the body
- * and 1 at the map.
+ * The way between the world and the map: one camera for both, in one movement. It lifts out of the player and, all the
+ * way to the map, at once turns to the north, leans over to look down and draws back. At every moment the map is seen
+ * from exactly where the game's camera is ({@link #view}), so it fades in already turning with the world, its hills on
+ * the real ones, and carries the movement on when the world is gone. A thin cloud drifts over the blend. Closing runs
+ * it the other way. {@link #at} is 0 in the body and 1 at the map; everything eases in and out over all of it.
  */
 public final class Dive {
-    private static final float ALIGNED = 0.42f, MAP_FROM = 0.40f, WORLD_TO = 0.62f;
-    private static final float OPEN_MS = 1750, CLOSE_MS = 1450;
-    /** The map's zoom when the camera has come into line with it, and how fast (in e-folds) it draws back from there. */
-    private static final float NEAR = 0.17f, PULL = 4f;
+    private static final float OPEN_MS = 1900, CLOSE_MS = 1600;
+    /** From how many blocks away the map comes through, and where the world is gone: it has to be loaded that far. */
+    private static final float MAP_FROM = 30, WORLD_TO = 200;
+    /** Drawing back, the distance grows evenly up to about this, then by ever the same factor. */
+    private static final float CLOSE = 6;
+    /** It leans over to this first, and only with the rest of the way to the map's own angle: hills show best at a slant. */
+    private static final float SLANT = 44;
+    /** By when the camera looks straight at the middle of the map; the map is not to be seen before. */
+    private static final float SETTLED = 0.34f;
     /** The map's heights are in steps of two blocks, rounded down, and name the top block, not the ground on it. */
     private static final float SURFACE = 1.5f;
+    /** How fast something in the way pushes the camera in, in blocks a second. */
+    private static final float SQUEEZE = 80;
 
     private static boolean running;
     private static boolean down;
     private static float at;
     private static long last;
+    private static float frameMs;
     private static boolean moved, arrived;
-    /** The zoom at the map's end of the way. */
+    /** The zoom at the map's end of the way, and its middle when that is not the player. */
     private static float far = 1.5f;
-    /** Where the player stands this frame, between ticks. */
-    private static double x, z;
-    private static float feet;
+    private static double farX, farZ;
+    private static boolean elsewhere;
+    /** Which way round to the north, kept so that it cannot flip halfway. */
+    private static float turn = Float.NaN;
+    /** Where the game's camera would be without the dive. */
+    private static Vec3 from = Vec3.ZERO;
+    private static float fromYaw, fromPitch, fromFov = 70;
+    private static @Nullable Eye eye;
     /** How much of the way back from the player is free of walls and trees. */
     private static float room = 1;
-    /** How fast something in the way pushes the camera in, in blocks a second. */
-    private static final float SQUEEZE = 80;
-    private static float frameMs;
     /** Set by the playtest to look at one moment. */
     private static boolean held;
     /** When the dive was last going on, for {@link #clearView}. */
     private static long lastSeen;
+
+    /** This frame's camera and the spot it looks at, for the world and the map alike; the last two are the map's, see {@link MapView}. */
+    private record Eye(Vec3 middle, Vec3 position, float yaw, float pitch, float distance, float fov, float relief, float rising) {
+    }
+
+    /** The camera's place and direction on the way. */
+    public record Pose(Vec3 position, float yaw, float pitch) {
+    }
 
     private Dive() {
     }
@@ -51,27 +72,33 @@ public final class Dive {
     public static boolean possible() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.player.isSleeping() || mc.player.hurtTime > 0) return false;
-        BlockPos eye = BlockPos.containing(mc.player.getEyePosition());
-        return mc.level.dimensionType().hasSkyLight() && mc.level.canSeeSky(eye) && !mc.player.isUnderWater();
+        BlockPos eyes = BlockPos.containing(mc.player.getEyePosition());
+        return mc.level.dimensionType().hasSkyLight() && mc.level.canSeeSky(eyes) && !mc.player.isUnderWater();
     }
 
     public static void up(float zoom) {
+        elsewhere = false;
         start(0, false, zoom);
     }
 
-    public static void down(float zoom) {
+    /** From a map with this middle. */
+    public static void down(float zoom, double centerX, double centerZ) {
+        elsewhere = true;
+        farX = centerX;
+        farZ = centerZ;
         start(1, true, zoom);
     }
 
-    private static void start(float from, boolean goingDown, float zoom) {
+    private static void start(float where, boolean goingDown, float zoom) {
         running = true;
         down = goingDown;
-        at = from;
+        at = where;
         far = zoom;
         last = System.nanoTime();
         held = moved = arrived = false;
         room = 1;
-        place(Minecraft.getInstance().player, 1);
+        turn = Float.NaN;
+        eye = null;
         MapSounds.wind();
     }
 
@@ -82,22 +109,14 @@ public final class Dive {
 
     /** For the playtest: freezes the dive at a moment. */
     public static void hold(float where) {
+        elsewhere = false;
         start(where, false, far);
         held = true;
     }
 
-    private static void place(Entity entity, float partialTicks) {
-        if (entity == null) return;
-        x = Mth.lerp(partialTicks, entity.xo, entity.getX());
-        z = Mth.lerp(partialTicks, entity.zo, entity.getZ());
-        var level = entity.level();
-        feet = (float) Mth.lerp(partialTicks, entity.yo, entity.getY()) - level.getSeaLevel() - SURFACE;
-    }
-
     /** Once a frame, before the world's camera is set up, so the world and the map are drawn at the same moment. */
-    public static void frame(Entity entity, float partialTicks) {
+    public static void frame() {
         if (!running) return;
-        place(entity, partialTicks);
         move();
         moved = true;
     }
@@ -106,10 +125,9 @@ public final class Dive {
         if (held || arrived) return;
         long now = System.nanoTime();
         // a slow frame must not skip the way
-        float ms = Math.min(50f, (now - last) / 1_000_000f);
+        frameMs = Math.min(50f, (now - last) / 1_000_000f);
         last = now;
-        frameMs = ms;
-        at += down ? -ms / CLOSE_MS : ms / OPEN_MS;
+        at += down ? -frameMs / CLOSE_MS : frameMs / OPEN_MS;
         if (at > 0 && at < 1) return;
         at = down ? 0 : 1;
         arrived = true;
@@ -135,51 +153,41 @@ public final class Dive {
 
     /** Whether the world is still to be seen, from somewhere on the way up. */
     public static boolean inWorld() {
-        return running && at < WORLD_TO;
+        return running && map() < 1;
     }
 
-    static double x() {
-        return x;
-    }
-
-    static double z() {
-        return z;
-    }
-
-    /** How far the map has come through, 0 to 1. */
+    /** How far the map has come through, 0 to 1: by how far away the land is, not by time. */
     static float map() {
-        return running ? smooth((at - MAP_FROM) / (WORLD_TO - MAP_FROM)) : 1;
+        if (!running || at >= 1) return 1;
+        if (at <= SETTLED) return 0;
+        float to = gone(), start = to * MAP_FROM / WORLD_TO;
+        return smooth((float) (Math.log(distance() / start) / Math.log(to / start))) * smooth((at - SETTLED) / 0.08f);
     }
 
-    /** 0 as long as the world is there, then to 1: what is the map's own (its middle, its steeper hills) comes in with it. */
-    static float alone() {
-        return running ? smooth((at - WORLD_TO) / (1 - WORLD_TO)) : 1;
+    /** From how far away the world is gone. */
+    private static float gone() {
+        int loaded = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16;
+        return Math.min(Math.min(WORLD_TO, loaded * 0.9f), end() * 0.75f);
     }
 
-    /** The height the view turns around, in blocks above the sea as the map counts: the player's, at last the map's ground. */
-    static float ground(float painted) {
-        return Mth.lerp(alone(), feet, painted);
+    private static float end() {
+        return MapView.distance(Minecraft.getInstance().getWindow().getGuiScaledHeight(), far);
     }
 
-    /** The map's zoom on the way; for the world's camera, its distance. */
-    static float zoom() {
-        float near = Math.min(NEAR, far * 0.7f);
-        float folds = (float) Math.log(far / near);
-        float m = Math.clamp(PULL * (1 - ALIGNED) / folds, 0.3f, 2.5f);
-        if (at >= ALIGNED) {
-            // keeps the speed it comes with, then settles
-            float t = Math.clamp((at - ALIGNED) / (1 - ALIGNED), 0f, 1f);
-            return near * (float) Math.exp(folds * (t * t * t * (m - 2) + t * t * (3 - 2 * m) + t * m));
-        }
-        float speed = Math.max(1.5f, m * folds / (1 - ALIGNED) * ALIGNED);
-        return near * (float) Math.pow(at / ALIGNED, speed);
+    /** How far the camera has drawn back, in blocks. */
+    private static float distance() {
+        float end = end();
+        double folds = Math.log(1 + end / CLOSE);
+        return (float) (end * Math.expm1(folds * ease((float) Math.pow(at, 0.9))) / Math.expm1(folds));
     }
 
-    /** How thick the cloud is. */
+    /** How thick the cloud is: one long swell, thickest where world and map are half and half. */
     static float veil() {
-        if (!running) return 0;
-        // one long swell, thickest where world and map are half and half
-        return 0.85f * (at < 0.51f ? smooth((at - 0.18f) / 0.33f) : 1 - smooth((at - 0.51f) / 0.36f));
+        if (!running || at <= 0 || at >= 1) return 0;
+        double first = gone() * 0.045, t = Math.log(distance() / first) / Math.log(gone() * 3.25 / first);
+        if (t <= 0 || t >= 1) return 0;
+        double swell = Math.sin(Math.PI * t);
+        return (float) (0.8 * swell * swell) * smooth((1 - at) / 0.2f);
     }
 
     static float wind() {
@@ -191,10 +199,15 @@ public final class Dive {
         return t * t * (3 - 2 * t);
     }
 
-    /** How far the camera has turned from the player's view into the map's. */
-    private static float turned() {
-        float t = Math.clamp(at / ALIGNED, 0f, 1f);
-        return t * t * t * (t * (t * 6 - 15) + 10);
+    /** From 0 to 1 without a jerk at either end, and not too hurried in between. */
+    private static float ease(float x) {
+        float t = Math.clamp(x, 0f, 1f);
+        return t * t * t * (t * (t * 6 - 15) + 10) * 0.6f + t * t * (3 - 2 * t) * 0.4f;
+    }
+
+    /** Leans over sooner than it turns: the map can only be seen from above. */
+    private static float leaned() {
+        return ease((float) Math.pow(at, 0.55));
     }
 
     /**
@@ -208,35 +221,86 @@ public final class Dive {
     }
 
     public static float fov(float own) {
-        return inWorld() ? Mth.lerp(turned(), own, MapView.FOV) : own;
+        if (!running) return own;
+        fromFov = own;
+        return inWorld() ? Mth.lerp(leaned(), own, MapView.FOV) : own;
     }
 
-    /** The camera's place and direction on the way. */
-    public record Pose(Vec3 position, float yaw, float pitch) {
+    /** From where the camera would be without the dive; null when the world is not to be seen. */
+    public static @Nullable Pose pose(Entity entity, float partialTicks, Vec3 position, float yaw, float pitch) {
+        if (!running) return null;
+        from = position;
+        fromYaw = yaw;
+        fromPitch = pitch;
+        eye = look(entity, partialTicks);
+        return inWorld() ? new Pose(eye.position, eye.yaw, eye.pitch) : null;
     }
 
-    /** From where the camera would be without the dive. */
-    public static Pose pose(Entity entity, Vec3 from, float yaw, float pitch) {
-        float w = turned();
-        MapView map = MapView.of(1, Minecraft.getInstance().getWindow().getGuiScaledHeight(), x, z, feet, zoom(), 1);
-        float mapPitch = 90 - map.tilt();
+    private static Eye look(Entity entity, float partialTicks) {
+        float lean = leaned(), distance = distance(), settled = smooth(at / SETTLED);
         // round to the north by the shorter side
-        float newYaw = yaw + Mth.wrapDegrees(180 - yaw) * w;
-        float newPitch = Mth.lerp(w, pitch, mapPitch);
-        // back along the view, but never down into the ground when looking up
-        Vec3 back = Vec3.directionFromRotation(Mth.lerp(w, Math.max(pitch, 24), mapPitch), newYaw).scale(-map.distance());
-        Vec3 middle = from.lerp(new Vec3(x, entity.level().getSeaLevel() + SURFACE + map.centerHeight(), z), w);
-        // trees and walls behind: closer to the player, yet as high. Out in the open air they no longer matter
-        float clear = 1;
-        if (w < 1) {
-            HitResult hit = entity.level().clip(new ClipContext(middle, middle.add(back), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
-            if (hit.getType() != HitResult.Type.MISS) clear = (float) Math.min(1, hit.getLocation().distanceTo(middle) * 0.85 / Math.max(0.01, back.length()));
+        float rest = Mth.wrapDegrees(180 - fromYaw);
+        if (Float.isNaN(turn)) turn = rest;
+        else if (rest - turn > 180) rest -= 360;
+        else if (rest - turn < -180) rest += 360;
+        float yaw = 180 - rest * (1 - ease(at));
+
+        // whoever looks up at the sky still has to see the land by the time the map comes
+        float pitchEnd = 90 - MapView.tilt(far);
+        float slanted = Math.min(SLANT, pitchEnd), over = ease((float) Math.pow(at, 1.25));
+        float pitch = Mth.lerp(over, Mth.lerp(lean, Mth.lerp(settled, fromPitch, Math.max(fromPitch, 25)), slanted), pitchEnd);
+        // back along the view, but never down into the ground
+        float backPitch = Mth.lerp(settled, Mth.lerp(lean, Math.max(fromPitch, 24), slanted), pitch);
+        Vec3 back = Vec3.directionFromRotation(backPitch, yaw).scale(-distance);
+
+        // the middle goes from the player's eyes to the ground at their feet, or wherever the map was
+        float alone = smooth((at - 0.58f) / 0.42f), steepEnd = MapView.steepness(far);
+        double x = Mth.lerp(partialTicks, entity.xo, entity.getX()), z = Mth.lerp(partialTicks, entity.zo, entity.getZ());
+        if (elsewhere) {
+            x = Mth.lerp(alone * alone, x, farX);
+            z = Mth.lerp(alone * alone, z, farZ);
         }
-        if (held) room = clear;
-        else if (clear > room) room += (clear - room) * (1 - (float) Math.exp(-frameMs / 65));
-        // a tree that comes into the way on the way down must not snap the camera forward
-        else room = Math.max(clear, room - SQUEEZE * frameMs / 1000 / (float) Math.max(0.01, back.length()));
-        float side = Mth.lerp(smooth(w * 1.4f - 0.4f), room, 1);
-        return new Pose(middle.add(back.x * side, back.y, back.z * side), newYaw, newPitch);
+        double sea = entity.level().getSeaLevel() + SURFACE;
+        double y = Mth.lerp(alone, Mth.lerp(partialTicks, entity.yo, entity.getY()), sea + RegionCache.ground(x, z) * steepEnd);
+        Vec3 middle = from.lerp(new Vec3(x, y, z), lean);
+
+        // trees and walls behind: closer to the player, yet as high. Up in the open air they no longer matter
+        float open = smooth((at - 0.22f) / 0.2f);
+        if (open < 1) {
+            float clear = 1;
+            Vec3 start = middle.add(0, 0.2, 0);
+            HitResult hit = entity.level().clip(new ClipContext(start, start.add(back), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
+            if (hit.getType() != HitResult.Type.MISS) clear = (float) Math.min(1, hit.getLocation().distanceTo(start) * 0.85 / Math.max(0.01, back.length()));
+            // nor inside of one further up: straight above the player there is only sky
+            while (clear > 0 && !free(entity, middle.add(back.x * clear, back.y, back.z * clear))) clear = Math.max(0, clear - 0.08f);
+            if (held) room = clear;
+            else if (clear > room) room += (clear - room) * (1 - (float) Math.exp(-frameMs / 65));
+            // a tree that comes into the way on the way down must not snap the camera forward
+            else room = Math.max(clear, room - SQUEEZE * frameMs / 1000 / (float) Math.max(0.01, back.length()));
+            float side = Mth.lerp(open, room, 1) - 1;
+            middle = middle.add(back.x * side, 0, back.z * side);
+        }
+        // as long as the world is there the hills are as high as they are, and stand up whole
+        return new Eye(middle, middle.add(back), yaw, pitch, distance, Mth.lerp(lean, fromFov, MapView.FOV),
+            Mth.lerp(alone, 1, MapView.relief(far)), Mth.lerp(alone, 1, steepEnd));
+    }
+
+    private static boolean free(Entity entity, Vec3 spot) {
+        return entity.level().noCollision(entity, new AABB(spot, spot).inflate(0.4));
+    }
+
+    /** The map as the game's camera would see it. */
+    static MapView view(int width, int height) {
+        var player = Minecraft.getInstance().player;
+        if (player == null) return MapView.of(width, height, farX, farZ, 0, far);
+        if (eye == null) {
+            // the world has not been drawn yet
+            from = player.getEyePosition();
+            fromYaw = player.getYRot();
+            fromPitch = player.getXRot();
+            eye = look(player, 1);
+        }
+        float centerHeight = (float) (eye.middle.y - player.level().getSeaLevel() - SURFACE);
+        return MapView.looking(width, height, eye.middle.x, eye.middle.z, centerHeight, eye.yaw, 90 - eye.pitch, eye.distance, eye.fov, eye.relief, eye.rising);
     }
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Opening and closing the map is one continuous movement: the camera turns, rises and leans over all the way, and the map turns along with the world while it fades in.
+- The camera no longer jumps when a tree gets in its way, and keeps out of trees on the way up.
+
 ## 0.3.0
 
 - Opening the map, the camera swings round to the north and the map lies exactly on the land below you before the two draw back together.
