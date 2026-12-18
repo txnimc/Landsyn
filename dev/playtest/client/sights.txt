@@ -57,6 +57,10 @@ java map_here 0.7
 wait 200
 java map_painted
 shot village_map
+java open_map -600 -300 4
+wait 120
+java map_state
+shot sea_creatures
 java open_map 64 -700 0.4
 wait 200
 java map_painted
@@ -86,6 +90,8 @@ wait 60
 # a boat left behind, then a death
 cmd tp @a -192 63 208
 wait 40
+cmd kill @e[type=minecraft:oak_boat]
+wait 5
 cmd execute as @p at @s run summon minecraft:oak_boat ~ ~1 ~ {Tags:["b"]}
 cmd ride @p mount @e[tag=b,limit=1]
 wait 30
@@ -95,6 +101,7 @@ wait 10
 cmd tp @a -150 120 150
 wait 30
 java map_marker mooring yes
+cmd gamerule immediate_respawn false
 cmd gamerule immediate_respawn true
 cmd gamemode survival @a
 cmd kill @p
@@ -108,3 +115,6 @@ cmd tp @a -150 120 150
 wait 40
 java map_marker grave no
 close
+java trade
+wait 60
+java map_rumours 1

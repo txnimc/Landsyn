@@ -1,8 +1,0 @@
-cmd locate biome minecraft:jagged_peaks
-cmd locate biome minecraft:cherry_grove
-cmd locate structure #minecraft:village
-cmd locate structure minecraft:shipwreck
-cmd locate structure minecraft:pillager_outpost
-cmd locate structure minecraft:desert_pyramid
-cmd locate biome minecraft:deep_ocean
-wait 60

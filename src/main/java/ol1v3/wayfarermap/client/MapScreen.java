@@ -816,7 +816,8 @@ public class MapScreen extends Screen {
         this.zoom = view = Math.clamp(zoom, MIN_ZOOM, MAX_ZOOM);
     }
 
-    public static List<String> debugState() {
-        return List.of("chunks=" + ClientMap.CHUNKS.size(), "pending=" + RegionCache.pending());
+    public List<String> debugState() {
+        return List.of("chunks=" + ClientMap.CHUNKS.size(), "pending=" + RegionCache.pending(),
+            "monsters=" + Monsters.near(centerX, centerZ), "fps=" + Minecraft.getInstance().getFps());
     }
 }

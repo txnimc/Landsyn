@@ -1,0 +1,41 @@
+# Out at sea: creatures in the unexplored water; then the real dive, caught on the way, both directions.
+
+hud off
+cmd time set 6000
+cmd weather clear
+cmd gamemode creative @a
+java map_server_ready
+cmd tp @a -896 64 -416
+wait 30
+cmd tp @a -960 64 -416
+wait 30
+cmd tp @a -1024 64 -416
+wait 30
+cmd tp @a -1088 64 -416
+wait 30
+cmd tp @a -1152 64 -416
+wait 30
+java open_map -1000 -416 4
+wait 120
+java map_state
+shot sea_wide
+java open_map 64 -700 0.4
+wait 160
+java map_state
+close
+wait 60
+cmd tp @a 608 100 -300
+cmd execute as @p positioned 608 100 -240 run spreadplayers 608 -240 0 6 false @s
+wait 100
+java map_here 0.4
+wait 100
+shot sea_village
+java close_map
+wait 5
+java map_state
+wait 40
+screen closed_by_dive none
+java dive 0.2
+wait 10
+shot shoulder
+close

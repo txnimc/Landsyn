@@ -14,7 +14,7 @@ final class Monsters {
     record Monster(String sketch, double x, double z, int seed) {
     }
 
-    private static final int CELL = 416;
+    private static final int CELL = 340;
     private static final String[] KINDS = {"serpent", "whale", "kraken"};
     private static List<Monster> near = List.of();
     private static int revision = -1;
@@ -33,7 +33,7 @@ final class Monsters {
         for (int dz = -5; dz <= 5; dz++) {
             for (int dx = -8; dx <= 8; dx++) {
                 int gx = cx + dx, gz = cz + dz;
-                if (Noise.rand(gx, gz, 9001) > 0.6f) continue;
+                if (Noise.rand(gx, gz, 9001) > 0.7f) continue;
                 double mx = (gx + 0.2 + 0.6 * Noise.rand(gx, gz, 9002)) * CELL, mz = (gz + 0.2 + 0.6 * Noise.rand(gx, gz, 9003)) * CELL;
                 if (!uncharted(mx, mz) || !offCoast(mx, mz)) continue;
                 int seed = Noise.hash(gx, gz, 9004) & 0xFFFF;
@@ -56,12 +56,12 @@ final class Monsters {
         return true;
     }
 
-    /** The nearest known chunk in a direction is open ocean, in at least two of sixteen directions, and none is land. */
+    /** The nearest known chunk in a direction is open ocean, in at least two of 32 directions, and land in fewer. */
     private static boolean offCoast(double x, double z) {
         int ocean = 0, land = 0;
-        for (int k = 0; k < 16; k++) {
+        for (int k = 0; k < 32; k++) {
             for (int d = 5; d <= 22; d++) {
-                int cx = (int) Math.floor(x + Math.cos(k * Math.PI / 8) * d * 16) >> 4, cz = (int) Math.floor(z + Math.sin(k * Math.PI / 8) * d * 16) >> 4;
+                int cx = (int) Math.floor(x + Math.cos(k * Math.PI / 16) * d * 16) >> 4, cz = (int) Math.floor(z + Math.sin(k * Math.PI / 16) * d * 16) >> 4;
                 ChunkSummary chunk = ClientMap.chunk(cx, cz);
                 if (chunk == null) continue;
                 if (chunk.biome.contains("ocean") && chunk.water(3, 3) > 0 && chunk.water(6, 6) > 0) ocean++;
@@ -69,6 +69,6 @@ final class Monsters {
                 break;
             }
         }
-        return ocean >= 2 && ocean > land * 2;
+        return ocean >= 2 && ocean > land;
     }
 }

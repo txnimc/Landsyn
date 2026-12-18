@@ -46,7 +46,7 @@ public final class Discoveries {
         vehicle(player, map, dim);
         BlockPos grave = grave(player, map, dim);
         if (grave != null && near(player, grave.getX(), grave.getZ(), 8)) {
-            map.deathSeen = player.getLastDeathLocation().map(GlobalPos::toString).orElse("");
+            map.deathSeen = player.getLastDeathLocation().map(at -> death(player, at)).orElse("");
             map.dirty = true;
         }
     }
@@ -137,10 +137,15 @@ public final class Discoveries {
 
     // ---- the last death ----
 
+    /** One death: the place and which death it was, since the same spot can kill twice. */
+    private static String death(ServerPlayer player, GlobalPos at) {
+        return player.getStats().getValue(net.minecraft.stats.Stats.CUSTOM.get(net.minecraft.stats.Stats.DEATHS)) + "|" + at;
+    }
+
     /** Where the player last died in this dimension, until they have been back. */
     static @Nullable BlockPos grave(ServerPlayer player, PlayerMap map, String dim) {
         GlobalPos at = player.getLastDeathLocation().orElse(null);
-        if (at == null || !at.dimension().identifier().toString().equals(dim) || map.deathSeen.equals(at.toString())) return null;
+        if (at == null || !at.dimension().identifier().toString().equals(dim) || map.deathSeen.equals(death(player, at))) return null;
         return at.pos();
     }
 

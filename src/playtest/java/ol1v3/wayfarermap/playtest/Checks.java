@@ -93,7 +93,7 @@ public final class Checks implements CheckSet {
         ol1v3.comparator.api.Checks.register("map_extras", () -> {
             if (ClientMap.pins.isEmpty()) return ol1v3.comparator.api.Checks.result(false, "no pins");
             int id = ClientMap.pins.getFirst().id();
-            ClientMap.send(Msg.build(Msg.C_CROSS_PIN, out -> out.writeInt(id)));
+            if (!ClientMap.pins.getFirst().crossed()) ClientMap.send(Msg.build(Msg.C_CROSS_PIN, out -> out.writeInt(id)));
             ClientMap.send(Msg.build(Msg.C_ADD_PIN, out -> {
                 out.writeInt(40);
                 out.writeInt(-40);
@@ -130,6 +130,40 @@ public final class Checks implements CheckSet {
             };
             return ol1v3.comparator.api.Checks.result(there == p[1].equals("yes"), p[0] + " on the map: " + there);
         });
+
+        // a finished trade with a wandering trader tells of a place (check with map_rumours)
+        ol1v3.comparator.api.Checks.register("trade", () -> {
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            server.execute(() -> {
+                ServerPlayer player = server.getPlayerList().getPlayers().getFirst();
+                for (var rumour : java.util.List.copyOf(ol1v3.wayfarermap.server.ServerMaps.map(player).rumours)) WayfarerMapApi.forgetRumour(player, rumour.id());
+                var trader = net.minecraft.world.entity.EntityTypes.WANDERING_TRADER.create(player.level(), net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+                trader.setPos(player.position());
+                trader.setTradingPlayer(player);
+                var offer = new net.minecraft.world.item.trading.MerchantOffer(new net.minecraft.world.item.trading.ItemCost(net.minecraft.world.item.Items.EMERALD),
+                    new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK), 9, 1, 0);
+                trader.notifyTrade(offer);
+                trader.notifyTrade(offer); // only the first has a story
+            });
+            return ol1v3.comparator.api.Checks.result(true, "traded twice");
+        });
+        ol1v3.comparator.api.Checks.registerWithArgument("map_rumours", arg -> ol1v3.comparator.api.Checks.result(
+            ClientMap.rumours.size() == Integer.parseInt(arg.trim()), "rumours " + ClientMap.rumours));
+
+        // java old_map <file in the run folder>: a map saved by an older version still reads
+        ol1v3.comparator.api.Checks.registerWithArgument("old_map", arg -> {
+            try (var in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(
+                new java.io.FileInputStream(new java.io.File(Minecraft.getInstance().gameDirectory, arg.trim())))))) {
+                var map = ol1v3.wayfarermap.server.PlayerMap.read(in);
+                int chunks = map.area("minecraft:overworld").chunks.size();
+                return ol1v3.comparator.api.Checks.result(chunks > 0, chunks + " chunks, " + map.pins("minecraft:overworld").size() + " pins, " + map.landmarks.size() + " landmarks");
+            } catch (Exception e) {
+                return ol1v3.comparator.api.Checks.result(false, e.toString());
+            }
+        });
+
+        ol1v3.comparator.api.Checks.register("map_state", () -> ol1v3.comparator.api.Checks.result(
+            Minecraft.getInstance().gui.screen() instanceof MapScreen, Minecraft.getInstance().gui.screen() instanceof MapScreen map ? map.debugState().toString() : "no map"));
 
         ol1v3.comparator.api.Checks.register("map_export", () -> {
             java.io.File[] old = new java.io.File(Minecraft.getInstance().gameDirectory, "screenshots").listFiles((d, n) -> n.startsWith("map_"));
