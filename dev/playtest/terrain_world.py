@@ -5,8 +5,8 @@ overworld generator in the world's world_gen_settings.dat to the normal one (str
 chunks already saved. A real generator setting, not a datapack dimension: that would make the game stop at its
 "experimental settings" warning.
 
-    python dev/playtest/playtest.py server --target 26.4-fabric --fresh     # makes the flat world
-    python dev/playtest/terrain_world.py 26.4-fabric [seed]
+    python dev/playtest/playtest.py server --target 26.4.1-fabric --fresh     # makes the flat world
+    python dev/playtest/terrain_world.py 26.4.1-fabric [seed]
 """
 import gzip
 import io
@@ -104,7 +104,7 @@ def put(c, name, tv):
 
 
 def main():
-    target = sys.argv[1] if len(sys.argv) > 1 else "26.4-fabric"
+    target = sys.argv[1] if len(sys.argv) > 1 else "26.4.1-fabric"
     world = ROOT / "versions" / target / "run" / "saves" / "playtest"
     file = world / "data" / "minecraft" / "world_gen_settings.dat"
     raw = gzip.open(file).read()

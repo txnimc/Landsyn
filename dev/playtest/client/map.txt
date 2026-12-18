@@ -1,5 +1,5 @@
 # Map screen look test: explores a normal-terrain world, then opens the map at a few zooms for screenshots.
-# The flat test world needs normal terrain first: python dev/playtest/terrain_world.py 26.4-fabric 1234567
+# The flat test world needs normal terrain first: python dev/playtest/terrain_world.py 26.4.1-fabric 1234567
 
 hud off
 cmd time set 6000
