@@ -41,8 +41,6 @@ import org.jspecify.annotations.Nullable;
  */
 public class MapScreen extends Screen {
     private static final float MIN_ZOOM = 0.2f, MAX_ZOOM = 16f;
-    /** The zoom at which the map comes through the clouds: about as close as the world is then. */
-    private static final float CLOUD_ZOOM = 0.2f;
     /** Indoors there is no dive: a short fade, and a zoom out to the remembered zoom around where you stand. */
     private static final float FADE_MS = 50f, OPEN_MS = 420f, OPEN_START = 0.6f;
     private static final int TEXT = 0xFFF2EBDD, TEXT_DIM = 0xCCE8DFCC;
@@ -64,7 +62,6 @@ public class MapScreen extends Screen {
     private boolean opening;
     private boolean closing;
     private double closeX, closeZ;
-    private float closeZoom;
     /** Overall, and of the buttons and texts. */
     private float alpha = 1, ui = 1;
 
@@ -79,8 +76,8 @@ public class MapScreen extends Screen {
         if (Palettes.reload()) RegionCache.repaintAll();
         Sketches.reload();
         if (ClientMap.mappable && Dive.possible()) {
-            Dive.up();
-            view = CLOUD_ZOOM;
+            Dive.up(zoom);
+            view = Dive.zoom();
         } else {
             opening = true;
             alpha = 0;
@@ -111,8 +108,7 @@ public class MapScreen extends Screen {
         opening = false;
         closeX = centerX;
         closeZ = centerZ;
-        closeZoom = view;
-        Dive.down();
+        Dive.down(view);
         MapSounds.close();
     }
 
@@ -158,7 +154,7 @@ public class MapScreen extends Screen {
     }
 
     private MapView look() {
-        return MapView.of(width, height, centerX, centerZ, ground, view);
+        return MapView.of(width, height, centerX, centerZ, ground, view, MapView.steepness(Dive.alone()));
     }
 
     private MapView eye() {
@@ -210,19 +206,12 @@ public class MapScreen extends Screen {
         }
         if (arrived) arrive();
         if (Dive.running()) {
-            float t = Dive.reveal();
-            float far = closing ? closeZoom : zoom;
-            float near = Math.min(CLOUD_ZOOM, far * 0.7f);
-            view = near * (float) Math.pow(far / near, t);
+            view = Dive.zoom();
             alpha = Dive.map();
-            if (closing) {
-                double k = t * t * (3 - 2 * t);
-                centerX = Mth.lerp(k, playerX(), closeX);
-                centerZ = Mth.lerp(k, playerZ(), closeZ);
-            } else {
-                centerX = playerX();
-                centerZ = playerZ();
-            }
+            // while the world is there too, both look at the player
+            float k = closing ? Dive.alone() : 0;
+            centerX = Mth.lerp(k, Dive.x(), closeX);
+            centerZ = Mth.lerp(k, Dive.z(), closeZ);
             ui = Math.clamp((Dive.at() - 0.78f) / 0.2f, 0f, 1f);
         } else if (opening) {
             float ms = (now - openedAt) / 1_000_000f;
@@ -249,7 +238,7 @@ public class MapScreen extends Screen {
             }
         }
         float here = RegionCache.ground(centerX, centerZ);
-        ground = Dive.running() ? here : ground + (here - ground) * (1 - (float) Math.exp(-seconds * 6));
+        ground = Dive.running() ? Dive.ground(here) : ground + (here - ground) * (1 - (float) Math.exp(-seconds * 6));
         eye = look();
     }
 

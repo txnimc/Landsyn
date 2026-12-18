@@ -86,7 +86,7 @@ public final class Checks implements CheckSet {
         ol1v3.comparator.api.Checks.register("close_map", () -> {
             boolean open = Minecraft.getInstance().gui.screen() instanceof MapScreen;
             if (open) Minecraft.getInstance().gui.screen().onClose();
-            return ol1v3.comparator.api.Checks.result(open, "map told to close, diving: " + Dive.goingDown());
+            return ol1v3.comparator.api.Checks.result(open, "map told to close, diving: " + Dive.running());
         });
 
         // crosses off the first pin, writes a note, pings, and tells two rumours

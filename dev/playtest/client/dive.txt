@@ -11,39 +11,42 @@ java map_here 1.1
 wait 120
 close
 wait 60
-java dive 0.1
-wait 6
-shot dive_10
-java dive 0.2
-wait 6
-shot dive_20
+java dive 0.06
+wait 12
+shot dive_06
+java dive 0.14
+wait 12
+shot dive_14
+java dive 0.22
+wait 12
+shot dive_22
 java dive 0.3
-wait 6
+wait 12
 shot dive_30
-java dive 0.38
-wait 6
-shot dive_38
-java dive 0.44
-wait 6
-shot dive_44
-java dive 0.5
-wait 6
-shot dive_50
-java dive 0.56
-wait 6
-shot dive_56
-java dive 0.62
-wait 6
-shot dive_62
-java dive 0.7
-wait 6
-shot dive_70
+java dive 0.36
+wait 12
+shot dive_36
+java dive 0.42
+wait 12
+shot dive_42
+java dive 0.47
+wait 12
+shot dive_47
+java dive 0.51
+wait 12
+shot dive_51
+java dive 0.55
+wait 12
+shot dive_55
+java dive 0.6
+wait 12
+shot dive_60
+java dive 0.68
+wait 12
+shot dive_68
 java dive 0.8
-wait 6
+wait 12
 shot dive_80
-java dive 0.9
-wait 6
-shot dive_90
 close
 wait 40
 java open_map 64 -700 0.4

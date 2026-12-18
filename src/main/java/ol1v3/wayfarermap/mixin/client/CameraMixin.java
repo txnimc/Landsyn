@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** Between the world and the map the camera leaves the player. Late, so it has the last word over other camera mods. */
 @Mixin(value = Camera.class, priority = 2000)
@@ -29,6 +30,17 @@ public abstract class CameraMixin {
 
     @Shadow
     protected abstract void setPosition(Vec3 position);
+
+    /** Before anything of the camera is worked out: the dive's next moment. */
+    @Inject(method = "calculateFov", at = @At("HEAD"))
+    private void wayfarer_map$frame(float partialTicks, CallbackInfoReturnable<Float> cir) {
+        Dive.frame(entity, partialTicks);
+    }
+
+    @Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
+    private void wayfarer_map$fov(float partialTicks, CallbackInfoReturnable<Float> cir) {
+        if (Dive.inWorld()) cir.setReturnValue(Dive.fov(cir.getReturnValueF()));
+    }
 
     @Inject(method = "alignWithEntity", at = @At("TAIL"))
     private void wayfarer_map$dive(float partialTicks, CallbackInfo ci) {
