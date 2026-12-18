@@ -145,9 +145,64 @@ def portal():
     save(img, "portal")
 
 
+def grave():
+    img, d = canvas()
+    d.rounded_rectangle((70, 40, 186, 210), radius=58, fill=W)
+    d.rectangle((70, 110, 186, 210), fill=W)
+    d.rectangle((44, 204, 212, 224), fill=W)
+    d.rectangle((118, 78, 138, 164), fill=CLEAR)
+    d.rectangle((94, 102, 162, 120), fill=CLEAR)
+    save(img, "grave")
+
+
+def boat():
+    img, d = canvas()
+    d.polygon([(18, 152), (238, 152), (204, 212), (62, 212)], fill=W)
+    d.rectangle((118, 28, 132, 152), fill=W)
+    d.polygon([(140, 36), (222, 138), (140, 138)], fill=W)
+    d.polygon([(110, 56), (110, 138), (44, 138)], fill=W)
+    save(img, "boat")
+
+
+def mount():
+    img, d = canvas()
+    # a horseshoe
+    d.ellipse((42, 30, 214, 214), fill=W)
+    d.rectangle((42, 122, 92, 222), fill=W)
+    d.rectangle((164, 122, 214, 222), fill=W)
+    d.ellipse((88, 74, 168, 170), fill=CLEAR)
+    d.rectangle((92, 122, 164, 230), fill=CLEAR)
+    for x, y in ((62, 100), (62, 150), (84, 58), (172, 58), (194, 100), (194, 150)):
+        d.ellipse((x - 8, y - 8, x + 8, y + 8), fill=CLEAR)
+    save(img, "mount")
+
+
+def quill():
+    img, d = canvas()
+    d.polygon([(214, 26), (226, 70), (196, 130), (140, 170), (92, 188), (84, 168), (100, 110), (150, 54)], fill=W)
+    d.line((54, 220, 190, 70), fill=CLEAR, width=10)
+    d.line((36, 232, 104, 162), fill=W, width=14)
+    d.line((60, 232, 190, 232), fill=W, width=10)
+    save(img, "pin_note")
+
+
+def strike():
+    """Two quick strokes of a pen, thinning out where it lifted."""
+    img, d = canvas()
+    for (x0, y0, x1, y1, bend) in ((28, 44, 226, 214, 14), (222, 36, 36, 222, -12)):
+        for i in range(400):
+            t = i / 399
+            x = x0 + (x1 - x0) * t + bend * math.sin(t * 3.1)
+            y = y0 + (y1 - y0) * t + bend * math.sin(t * 3.1)
+            r = 13 * (1 - t) ** 0.35 * min(1, 0.4 + t * 6) + 2
+            d.ellipse((x - r, y - r, x + r, y + r), fill=W)
+    save(img, "strike")
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     dot(); fire(); house(); cave(); cross(); star()
     arrow("player"); arrow("other_player", hollow=True)
     bed(); boss(); ruin(); portal()
+    grave(); boat(); mount(); quill(); strike()
     print("icons written to", os.path.normpath(OUT))

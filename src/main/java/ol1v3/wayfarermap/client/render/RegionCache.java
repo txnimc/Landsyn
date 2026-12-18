@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import net.minecraft.client.Minecraft;
 import ol1v3.wayfarermap.WayfarerMap;
 import ol1v3.wayfarermap.client.ClientMap;
 import ol1v3.wayfarermap.client.palette.BiomePalette;
@@ -24,6 +25,7 @@ public final class RegionCache {
     public static final class Region {
         public final int rx, rz;
         GpuImage paint, mask;
+        float[] heights, trees;
         boolean dirty = true;
         boolean painting;
         int stamp;
@@ -105,6 +107,7 @@ public final class RegionCache {
         DONE.clear();
         generation++;
         for (long key : ClientMap.CHUNKS.keySet()) chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
+        for (long key : ClientMap.GLIMPSES.keySet()) chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
     }
 
     /** Palettes changed (a resource pack): repaint everything, keeping the old pictures until then. */
@@ -129,6 +132,8 @@ public final class RegionCache {
                 }
                 r.paint.upload(result.paint());
                 r.mask.upload(result.mask());
+                r.heights = result.heights();
+                r.trees = result.trees();
             } catch (Exception e) {
                 WayfarerMap.LOG.error("Could not upload map region {},{}", r.rx, r.rz, e);
             }
@@ -155,19 +160,7 @@ public final class RegionCache {
         r.dirty = false;
         r.painting = true;
         JOBS.incrementAndGet();
-        int g = RegionPainter.GRID;
-        ChunkSummary[] chunks = new ChunkSummary[g * g];
-        BiomePalette[] palettes = new BiomePalette[g * g];
-        int baseX = r.rx * RegionPainter.REGION_CHUNKS - RegionPainter.MARGIN;
-        int baseZ = r.rz * RegionPainter.REGION_CHUNKS - RegionPainter.MARGIN;
-        for (int z = 0; z < g; z++) {
-            for (int x = 0; x < g; x++) {
-                ChunkSummary c = ClientMap.chunk(baseX + x, baseZ + z);
-                chunks[x + z * g] = c;
-                if (c != null) palettes[x + z * g] = Palettes.get(c.biome);
-            }
-        }
-        RegionPainter.Snapshot snapshot = new RegionPainter.Snapshot(r.rx, r.rz, ClientMap.minY, chunks, palettes);
+        RegionPainter.Snapshot snapshot = snapshot(r.rx, r.rz);
         int gen = generation;
         WORKERS.execute(() -> {
             RegionPainter.Result result;
@@ -175,11 +168,47 @@ public final class RegionCache {
                 result = RegionPainter.paint(snapshot);
             } catch (Throwable t) {
                 WayfarerMap.LOG.error("Could not paint map region {},{}", snapshot.rx(), snapshot.rz(), t);
-                result = new RegionPainter.Result(snapshot.rx(), snapshot.rz(), null, null);
+                result = new RegionPainter.Result(snapshot.rx(), snapshot.rz(), null, null, null, null);
             }
             JOBS.decrementAndGet();
             if (gen == generation) DONE.add(result);
         });
+    }
+
+    /** Everything the painter needs to know about a region, copied so it can work on another thread. */
+    public static RegionPainter.Snapshot snapshot(int rx, int rz) {
+        int g = RegionPainter.GRID;
+        ChunkSummary[] chunks = new ChunkSummary[g * g];
+        BiomePalette[] palettes = new BiomePalette[g * g];
+        int[] glimpses = new int[g * g];
+        int baseX = rx * RegionPainter.REGION_CHUNKS - RegionPainter.MARGIN;
+        int baseZ = rz * RegionPainter.REGION_CHUNKS - RegionPainter.MARGIN;
+        for (int z = 0; z < g; z++) {
+            for (int x = 0; x < g; x++) {
+                ChunkSummary c = ClientMap.chunk(baseX + x, baseZ + z);
+                chunks[x + z * g] = c;
+                if (c != null) palettes[x + z * g] = Palettes.get(c.biome);
+                else glimpses[x + z * g] = ClientMap.GLIMPSES.get(ChunkKey.of(baseX + x, baseZ + z));
+            }
+        }
+        var level = Minecraft.getInstance().level;
+        return new RegionPainter.Snapshot(rx, rz, ClientMap.minY, level == null ? 63 : level.getSeaLevel(), chunks, palettes, glimpses);
+    }
+
+    /** The painted ground above the sea at a place; 0 where nothing is painted (yet). */
+    public static float ground(double wx, double wz) {
+        int size = RegionPainter.REGION_BLOCKS;
+        int rx = (int) Math.floor(wx / size), rz = (int) Math.floor(wz / size);
+        Region r = REGIONS.get(ChunkKey.of(rx, rz));
+        return r == null || r.heights == null ? 0 : RegionPainter.sample(r.heights, (float) (wx - (double) rx * size), (float) (wz - (double) rz * size));
+    }
+
+    /** Paints what lies around a place ahead of time, so the map is ready when it opens. */
+    public static void prepare(double wx, double wz) {
+        beginFrame();
+        int size = RegionPainter.REGION_BLOCKS;
+        int rx = (int) Math.floor((wx - size / 2.0) / size), rz = (int) Math.floor((wz - size / 2.0) / size);
+        for (int i = 0; i < 4; i++) get(rx + (i & 1), rz + (i >> 1));
     }
 
     private static void evict() {

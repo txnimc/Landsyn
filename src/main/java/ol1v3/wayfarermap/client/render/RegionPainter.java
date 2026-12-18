@@ -1,5 +1,7 @@
 package ol1v3.wayfarermap.client.render;
 
+import java.util.ArrayList;
+import java.util.List;
 import ol1v3.wayfarermap.client.palette.BiomePalette;
 import ol1v3.wayfarermap.client.palette.Colors;
 import ol1v3.wayfarermap.client.palette.Style;
@@ -10,15 +12,22 @@ import ol1v3.wayfarermap.data.ChunkSummary;
  * patterns per surface (tree crowns, rock speckle, sand ripples, snow), relief shading from the heights, smooth
  * coastlines and rivers. Pure CPU work on immutable input, so it runs on a worker thread.
  * <p>
- * The paint texture's alpha is the amount of water (the shader animates waves there). The mask texture (4 blocks a
- * texel) holds how explored each spot is, softly blurred: the shader turns it into the drifting edge of the fog.
+ * The paint texture's alpha is the amount of water (the shader animates waves there). The mask texture (2 blocks a
+ * texel) holds how explored each spot is, softly blurred (red: the shader turns it into the drifting edge of the fog),
+ * and the pencil lines (green) and hatching (blue) of land only seen from afar.
  */
 public final class RegionPainter {
     public static final int REGION_CHUNKS = 16;
     public static final int REGION_BLOCKS = REGION_CHUNKS * 16;
     public static final int MARGIN = 2;
     public static final int GRID = REGION_CHUNKS + 2 * MARGIN;
-    public static final int MASK = REGION_BLOCKS / 4;
+    /** The mask texture: 2 blocks a texel. */
+    public static final int MASK = REGION_BLOCKS / 2;
+    private static final int MASK_CHUNK = 8, MASK_FIELD = GRID * MASK_CHUNK;
+    /** Points along a side of the relief grid, 4 blocks apart, both ends included. */
+    public static final int HEIGHTS = REGION_BLOCKS / 4 + 1;
+    /** Numbers per tree in {@link Result#trees}. */
+    public static final int TREE = 5;
 
     private static final int BORDER = 4;
     private static final int FIELD = REGION_BLOCKS + 2 * BORDER;
@@ -27,10 +36,10 @@ public final class RegionPainter {
     private static final int COAST_LIGHT = 0x837a62;
 
     /** Region coordinates, the chunks around and in it (null where unexplored) and their palettes. */
-    public record Snapshot(int rx, int rz, int minY, ChunkSummary[] chunks, BiomePalette[] palettes) {
+    public record Snapshot(int rx, int rz, int minY, int seaLevel, ChunkSummary[] chunks, BiomePalette[] palettes, int[] glimpses) {
     }
 
-    public record Result(int rx, int rz, int[] paint, int[] mask) {
+    public record Result(int rx, int rz, int[] paint, int[] mask, float[] heights, float[] trees) {
     }
 
     private final Snapshot s;
@@ -171,7 +180,8 @@ public final class RegionPainter {
                 paint[x + z * REGION_BLOCKS] = pixel(x, z, heights, waters);
             }
         }
-        return new Result(s.rx, s.rz, paint, mask());
+        float[] explored = explored();
+        return new Result(s.rx, s.rz, paint, mask(explored), relief(heights, explored), trees());
     }
 
     private int pixel(int px, int pz, float[] heights, float[] waters) {
@@ -435,7 +445,8 @@ public final class RegionPainter {
 
     // ---- explored mask ----
 
-    private int[] mask() {
+    /** The blurred explored mask, with a border of {@code MARGIN} chunks. */
+    private float[] explored() {
         // a chunk missed while passing by quickly (most of its neighbours explored) doesn't leave a hole
         boolean[] known = new boolean[GRID * GRID];
         for (int i = 0; i < known.length; i++) known[i] = s.chunks[i] != null;
@@ -448,24 +459,121 @@ public final class RegionPainter {
                 if (n >= 5) closed[x + z * GRID] = true;
             }
         }
-        int margin = MARGIN * 4;
-        int size = MASK + 2 * margin;
-        float[] m = new float[size * size];
-        for (int z = 0; z < size; z++) {
-            for (int x = 0; x < size; x++) {
-                int gx = ((x - margin) >> 2) + MARGIN, gz = ((z - margin) >> 2) + MARGIN;
-                m[x + z * size] = gx >= 0 && gz >= 0 && gx < GRID && gz < GRID && closed[gx + gz * GRID] ? 1f : 0f;
+        float[] m = new float[MASK_FIELD * MASK_FIELD];
+        for (int z = 0; z < MASK_FIELD; z++)
+            for (int x = 0; x < MASK_FIELD; x++)
+                m[x + z * MASK_FIELD] = closed[x / MASK_CHUNK + z / MASK_CHUNK * GRID] ? 1f : 0f;
+        blur(m, MASK_FIELD, 6);
+        blur(m, MASK_FIELD, 6);
+        return m;
+    }
+
+    private int[] mask(float[] explored) {
+        // pencil: land seen from afar. Water and heights come coarse, 4 blocks a cell
+        boolean any = false;
+        for (int g : s.glimpses) any |= g != 0;
+        float[] water = null, ground = null, seen = null;
+        if (any) {
+            int n = MASK_FIELD;
+            water = new float[n * n];
+            ground = new float[n * n];
+            seen = new float[n * n];
+            for (int z = 0; z < n; z++) {
+                for (int x = 0; x < n; x++) {
+                    int i = x / MASK_CHUNK + z / MASK_CHUNK * GRID, cx = x % MASK_CHUNK / 2, cz = z % MASK_CHUNK / 2, at = x + z * n;
+                    int g = s.glimpses[i];
+                    if (g != 0) {
+                        seen[at] = 1;
+                        water[at] = g >> (cx + cz * 4) & 1;
+                        ground[at] = (g >> 16 & 255) * 2;
+                    } else if (s.chunks[i] != null) {
+                        seen[at] = 1;
+                        water[at] = s.chunks[i].water(cx * 2, cz * 2) > 0 ? 1 : 0;
+                        ground[at] = s.chunks[i].height(cx, cz) * 2;
+                    }
+                }
             }
+            blur(water, n, 2);
+            blur(water, n, 1);
+            blur(ground, n, 4);
+            blur(ground, n, 4);
+            blur(seen, n, 3);
         }
-        blur(m, size, 3);
-        blur(m, size, 3);
+        int margin = MARGIN * MASK_CHUNK;
         int[] out = new int[MASK * MASK];
         for (int z = 0; z < MASK; z++) {
             for (int x = 0; x < MASK; x++) {
-                int v = Math.clamp(Math.round(m[x + margin + (z + margin) * size] * 255), 0, 255);
-                out[x + z * MASK] = 0xFF000000 | (v << 16) | (v << 8) | v;
+                int at = x + margin + (z + margin) * MASK_FIELD;
+                int v = Math.clamp(Math.round(explored[at] * 255), 0, 255);
+                int line = 0, hatch = 0;
+                if (any) {
+                    float there = smoothstep(0.75f, 1f, seen[at]);
+                    float wx = originX + x * 2, wz = originZ + z * 2;
+                    float wobble = (Noise.fbm(wx / 14f, wz / 14f, 131, 2) - 0.5f) * 0.4f;
+                    float coast = 1f - Math.min(1f, Math.abs(water[at] + wobble - 0.5f) / 0.2f);
+                    boolean sea = water[at] + wobble > 0.5f;
+                    float dx = ground[at + 2] - ground[at - 2], dz = ground[at + 2 * MASK_FIELD] - ground[at - 2 * MASK_FIELD];
+                    float shade = sea ? 0 : Math.clamp((dx + dz) * -0.09f + (float) Math.sqrt(dx * dx + dz * dz) * 0.06f, 0f, 1f);
+                    line = Math.round(255 * coast * there);
+                    hatch = Math.round(255 * shade * there);
+                }
+                out[x + z * MASK] = 0xFF000000 | v << 16 | line << 8 | hatch;
             }
         }
+        return out;
+    }
+
+    // ---- relief ----
+
+    /** Ground above the sea on a 4-block grid, sinking back to the paper at the edge of what is known. */
+    private float[] relief(float[] heights, float[] explored) {
+        float[] out = new float[HEIGHTS * HEIGHTS];
+        for (int z = 0; z < HEIGHTS; z++) {
+            for (int x = 0; x < HEIGHTS; x++) {
+                float m = explored[MARGIN * MASK_CHUNK + x * 2 + (MARGIN * MASK_CHUNK + z * 2) * MASK_FIELD];
+                float h = heights[BORDER + x * 4 + (BORDER + z * 4) * FIELD] - s.seaLevel;
+                out[x + z * HEIGHTS] = Math.max(h, -4) * smoothstep(0.4f, 0.8f, m);
+            }
+        }
+        return out;
+    }
+
+    /** The ground at a place within the region, from {@link Result#heights}. */
+    public static float sample(float[] heights, float x, float z) {
+        float gx = Math.clamp(x / 4f, 0f, HEIGHTS - 1.001f), gz = Math.clamp(z / 4f, 0f, HEIGHTS - 1.001f);
+        int i = (int) gx, j = (int) gz, at = i + j * HEIGHTS;
+        return lerp(lerp(heights[at], heights[at + 1], gx - i), lerp(heights[at + HEIGHTS], heights[at + HEIGHTS + 1], gx - i), gz - j);
+    }
+
+    /** A tree for every painted crown, from north to south: x, z, kind, height, colour bits. */
+    private float[] trees() {
+        List<float[]> list = new ArrayList<>();
+        for (float size : new float[] {4.6f, 5.8f, 7f, 8f}) {
+            int x0 = (int) Math.floor(originX / size) - 1, x1 = (int) Math.ceil((originX + REGION_BLOCKS) / size) + 1;
+            int z0 = (int) Math.floor(originZ / size) - 1, z1 = (int) Math.ceil((originZ + REGION_BLOCKS) / size) + 1;
+            for (int gz = z0; gz <= z1; gz++) {
+                for (int gx = x0; gx <= x1; gx++) {
+                    // the same spots as Noise.cells uses for the crowns
+                    float wx = (gx + 0.15f + 0.7f * Noise.rand(gx, gz, 61)) * size, wz = (gz + 0.15f + 0.7f * Noise.rand(gx, gz, 68)) * size;
+                    float lx = wx - originX, lz = wz - originZ;
+                    if (lx < 0 || lz < 0 || lx >= REGION_BLOCKS || lz >= REGION_BLOCKS) continue;
+                    int at = index((int) Math.floor(wx) >> 4, (int) Math.floor(wz) >> 4);
+                    if (at < 0 || s.chunks[at] == null) continue;
+                    BiomePalette p = filledPalettes[at] == null ? BiomePalette.DEFAULT : filledPalettes[at];
+                    if (crownSize(p) != size) continue;
+                    float id = Noise.rand(gx, gz, 74);
+                    if (canopyCover(wx, wz) <= 0.2f + id * 0.3f) continue;
+                    boolean conifer = p.style() == Style.TAIGA || Colors.isCold(p);
+                    int kind = conifer ? MapMesh.CONIFER : p.style() == Style.SAVANNA ? MapMesh.FLAT_TREE : MapMesh.ROUND_TREE;
+                    float tall = size * (conifer ? 2.2f : 1.55f) * (0.8f + 0.45f * Noise.rand(gx, gz, 75));
+                    int color = Colors.mix(p.canopy(), p.canopyLight(), 0.25f + 0.5f * Noise.rand(gx, gz, 76));
+                    list.add(new float[] {lx, lz, kind, tall, Float.intBitsToFloat(color & 0xFFFFFF)});
+                }
+            }
+        }
+        list.sort((p, q) -> Float.compare(p[1], q[1]));
+        float[] out = new float[list.size() * TREE];
+        for (int i = 0; i < list.size(); i++) System.arraycopy(list.get(i), 0, out, i * TREE, TREE);
         return out;
     }
 

@@ -5,6 +5,11 @@ public final class Colors {
     private Colors() {
     }
 
+    /** Snowy ground grows conifers on the map. */
+    public static boolean isCold(BiomePalette p) {
+        return p.style() == Style.SNOW;
+    }
+
     public static int r(int c) {
         return (c >> 16) & 255;
     }

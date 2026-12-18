@@ -1,5 +1,6 @@
 package ol1v3.wayfarermap.server;
 
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import java.io.BufferedInputStream;
@@ -36,6 +37,7 @@ import ol1v3.wayfarermap.data.ExploredArea;
 import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.Pin;
 import ol1v3.wayfarermap.data.PinType;
+import ol1v3.wayfarermap.data.Rumour;
 import ol1v3.wayfarermap.net.MapPayload;
 import ol1v3.wayfarermap.net.Msg;
 
@@ -57,6 +59,7 @@ public final class ServerMaps {
     private static final class Session {
         String dimension;
         final LongArrayFIFOQueue outgoing = new LongArrayFIFOQueue();
+        final LongArrayFIFOQueue glimpses = new LongArrayFIFOQueue();
         String lastMarkers = "";
         boolean visibleSent;
     }
@@ -105,7 +108,11 @@ public final class ServerMaps {
         if (server != s) server = s;
         tick++;
         for (ServerPlayer player : s.getPlayerList().getPlayers()) {
-            if ((tick + player.getId()) % SAMPLE_INTERVAL == 0) explore(player);
+            if ((tick + player.getId()) % SAMPLE_INTERVAL == 0) {
+                explore(player);
+                Discoveries.tick(player, map(player), dimension(player));
+                Glimpses.look(player, map(player), dimension(player));
+            }
             Session session = SESSIONS.get(player.getUUID());
             if (session == null) continue;
             String dim = dimension(player);
@@ -154,6 +161,7 @@ public final class ServerMaps {
                 sampled.put(key, now);
                 if (area.put(cx, cz, summary)) {
                     map.dirty = true;
+                    map.glimpses(dim).remove(key);
                     if (session != null && dim.equals(session.dimension)) session.outgoing.enqueue(key);
                 }
             }
@@ -180,6 +188,7 @@ public final class ServerMaps {
         String dim = dimension(player);
         session.dimension = dim;
         session.outgoing.clear();
+        session.glimpses.clear();
         session.lastMarkers = "";
         PlayerMap map = map(player);
         boolean mappable = !player.level().dimensionType().hasCeiling();
@@ -189,12 +198,36 @@ public final class ServerMaps {
             out.writeInt(player.level().getMinY());
         }));
         for (long key : map.area(dim).chunks.keySet()) session.outgoing.enqueue(key);
+        for (long key : map.glimpses(dim).keySet()) session.glimpses.enqueue(key);
         sendPins(player);
         sendSettings(player);
         sendMarkersIfChanged(player, session);
     }
 
+    static void glimpsed(ServerPlayer player, String dim, long key) {
+        Session session = SESSIONS.get(player.getUUID());
+        if (session != null && dim.equals(session.dimension)) session.glimpses.enqueue(key);
+    }
+
+    private static void flushGlimpses(ServerPlayer player, Session session) {
+        if (session.glimpses.isEmpty()) return;
+        Long2IntOpenHashMap seen = map(player).glimpses(session.dimension);
+        List<Long> keys = new ArrayList<>();
+        while (!session.glimpses.isEmpty() && keys.size() < 20000) {
+            long key = session.glimpses.dequeueLong();
+            if (seen.containsKey(key)) keys.add(key);
+        }
+        send(player, Msg.build(Msg.S_GLIMPSES, out -> {
+            out.writeInt(keys.size());
+            for (long key : keys) {
+                out.writeLong(key);
+                out.writeInt(seen.get(key));
+            }
+        }));
+    }
+
     private static void flush(ServerPlayer player, Session session) {
+        flushGlimpses(player, session);
         if (session.outgoing.isEmpty()) return;
         ExploredArea area = map(player).area(session.dimension);
         List<Long> keys = new ArrayList<>();
@@ -248,7 +281,12 @@ public final class ServerMaps {
             home = respawn.respawnData().globalPos().pos();
         List<Landmark> landmarks = new ArrayList<>();
         for (Landmark landmark : map(player).landmarks) if (landmark.dimension().equals(dim)) landmarks.add(landmark);
-        String signature = home + "|" + landmarks;
+        List<Landmark> rumours = new ArrayList<>();
+        for (Rumour rumour : map(player).rumours) if (rumour.dimension().equals(dim)) rumours.add(rumour.sketch());
+        BlockPos grave = Discoveries.grave(player, map(player), dim);
+        PlayerMap.Mooring left = map(player).mooring;
+        PlayerMap.Mooring mooring = left != null && left.dimension().equals(dim) ? left : null;
+        String signature = home + "|" + landmarks + "|" + rumours + "|" + grave + "|" + mooring;
         if (signature.equals(session.lastMarkers)) return;
         session.lastMarkers = signature;
         BlockPos homePos = home;
@@ -260,6 +298,19 @@ public final class ServerMaps {
             }
             out.writeInt(landmarks.size());
             for (Landmark landmark : landmarks) landmark.write(out);
+            out.writeInt(rumours.size());
+            for (Landmark rumour : rumours) rumour.write(out);
+            out.writeBoolean(grave != null);
+            if (grave != null) {
+                out.writeInt(grave.getX());
+                out.writeInt(grave.getZ());
+            }
+            out.writeBoolean(mooring != null);
+            if (mooring != null) {
+                out.writeInt(mooring.x());
+                out.writeInt(mooring.z());
+                out.writeUTF(mooring.kind());
+            }
         }));
     }
 
@@ -297,7 +348,7 @@ public final class ServerMaps {
         List<Pin> pins = map.pins(dimension(player));
         if (pins.size() >= 500) return;
         String clean = label.length() > 40 ? label.substring(0, 40) : label;
-        pins.add(new Pin(map.nextPinId++, x, z, PinType.of(type).ordinal(), clean));
+        pins.add(new Pin(map.nextPinId++, x, z, PinType.of(type).ordinal(), clean, false));
         map.dirty = true;
         sendPins(player);
     }
@@ -307,6 +358,30 @@ public final class ServerMaps {
         if (map.pins(dimension(player)).removeIf(pin -> pin.id() == id)) {
             map.dirty = true;
             sendPins(player);
+        }
+    }
+
+    public static void onCrossPin(ServerPlayer player, int id) {
+        PlayerMap map = map(player);
+        map.pins(dimension(player)).replaceAll(pin -> pin.id() == id ? pin.withCrossed(!pin.crossed()) : pin);
+        map.dirty = true;
+        sendPins(player);
+    }
+
+    /** A ripple on the map of everyone in this dimension who shares their position, when the sender does too. */
+    public static void onPing(ServerPlayer player, float x, float z) {
+        if (!Float.isFinite(x) || !Float.isFinite(z)) return;
+        PlayerMap map = map(player);
+        if (tick - map.lastPing < 8) return;
+        map.lastPing = tick;
+        for (ServerPlayer other : server.getPlayerList().getPlayers()) {
+            if (!SESSIONS.containsKey(other.getUUID()) || other.level() != player.level()) continue;
+            if (other != player && !(MapConfig.allowSharingPosition && map.visibleToOthers && map(other).visibleToOthers)) continue;
+            send(other, Msg.build(Msg.S_PING, out -> {
+                out.writeUTF(player.getGameProfile().name());
+                out.writeFloat(x);
+                out.writeFloat(z);
+            }));
         }
     }
 
@@ -331,6 +406,22 @@ public final class ServerMaps {
         if (map.landmarks.removeIf(l -> l.id().equals(id))) map.dirty = true;
     }
 
+    /** Adds a rumour unless the player already knows the place; the sketch is drawn 40 to 110 blocks off. */
+    public static boolean addRumour(ServerPlayer player, String id, String dimension, int x, int z, String icon, String label) {
+        PlayerMap map = map(player);
+        if (map.rumours.stream().anyMatch(r -> r.id().equals(id)) || map.landmarks.stream().anyMatch(l -> l.id().equals(id))) return false;
+        var random = player.getRandom();
+        double angle = random.nextDouble() * Math.PI * 2, off = 40 + random.nextDouble() * 70;
+        map.rumours.add(new Rumour(id, dimension, x, z, x + (int) (Math.cos(angle) * off), z + (int) (Math.sin(angle) * off), icon, label));
+        map.dirty = true;
+        return true;
+    }
+
+    public static void forgetRumour(ServerPlayer player, String id) {
+        PlayerMap map = map(player);
+        if (map.rumours.removeIf(r -> r.id().equals(id))) map.dirty = true;
+    }
+
     // ---- cartography tables ----
 
     public static void useTable(ServerPlayer player, ServerLevel level, BlockPos pos) {
@@ -344,6 +435,7 @@ public final class ServerMaps {
             ExploredArea theirs = table.computeIfAbsent(dim, d -> new ExploredArea());
             given += theirs.mergeFrom(mine);
             learned += mine.mergeFrom(theirs);
+            map.glimpses(dim).keySet().removeIf(key -> mine.chunks.containsKey(key));
         }
         map.dirty = true;
         CartographyTables.markDirty(level, pos);

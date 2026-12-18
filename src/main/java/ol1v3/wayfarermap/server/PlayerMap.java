@@ -1,5 +1,7 @@
 package ol1v3.wayfarermap.server;
 
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import java.io.DataInput;
 import java.io.DataOutput;
@@ -8,23 +10,46 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import ol1v3.wayfarermap.data.ExploredArea;
 import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.Pin;
+import ol1v3.wayfarermap.data.Rumour;
+import org.jspecify.annotations.Nullable;
 
 /** Everything the server keeps for one player's map. */
 public final class PlayerMap {
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     public final Map<String, ExploredArea> areas = new HashMap<>();
     public final Map<String, List<Pin>> pins = new HashMap<>();
     public final List<Landmark> landmarks = new ArrayList<>();
+    public final List<Rumour> rumours = new ArrayList<>();
+    /** Land seen from a height but not walked, per dimension: chunk to {@link Glimpses#pack}. */
+    public final Map<String, Long2IntOpenHashMap> glimpses = new HashMap<>();
+    /** The last death whose grave was visited, as text; a new death reads differently. */
+    public String deathSeen = "";
+    /** Where the last boat or mount was left; null while riding or when there is none. */
+    public @Nullable Mooring mooring;
     public boolean visibleToOthers = true;
     public int nextPinId = 1;
     public boolean dirty;
 
     /** Transient: game time each chunk was last sampled, per dimension, so nearby chunks are refreshed now and then. */
     public final Map<String, Long2LongOpenHashMap> sampledAt = new HashMap<>();
+
+    /** Transient: the vehicle being ridden right now, and how far the look around from a height has got. */
+    @Nullable Mooring riding;
+    int lookCursor;
+    int lastPing = -100;
+
+    /** A boat or mount left behind; {@code kind} is boat or mount. */
+    public record Mooring(String dimension, int x, int z, String kind, UUID entity) {
+    }
+
+    public Long2IntOpenHashMap glimpses(String dimension) {
+        return glimpses.computeIfAbsent(dimension, d -> new Long2IntOpenHashMap());
+    }
 
     public ExploredArea area(String dimension) {
         return areas.computeIfAbsent(dimension, d -> new ExploredArea());
@@ -55,6 +80,27 @@ public final class PlayerMap {
         }
         out.writeInt(landmarks.size());
         for (Landmark landmark : landmarks) landmark.write(out);
+        out.writeInt(rumours.size());
+        for (Rumour rumour : rumours) rumour.write(out);
+        out.writeInt(glimpses.size());
+        for (Map.Entry<String, Long2IntOpenHashMap> e : glimpses.entrySet()) {
+            out.writeUTF(e.getKey());
+            out.writeInt(e.getValue().size());
+            for (Long2IntMap.Entry g : e.getValue().long2IntEntrySet()) {
+                out.writeLong(g.getLongKey());
+                out.writeInt(g.getIntValue());
+            }
+        }
+        out.writeUTF(deathSeen);
+        out.writeBoolean(mooring != null);
+        if (mooring != null) {
+            out.writeUTF(mooring.dimension);
+            out.writeInt(mooring.x);
+            out.writeInt(mooring.z);
+            out.writeUTF(mooring.kind);
+            out.writeLong(mooring.entity.getMostSignificantBits());
+            out.writeLong(mooring.entity.getLeastSignificantBits());
+        }
     }
 
     public static PlayerMap read(DataInput in) throws IOException {
@@ -70,11 +116,24 @@ public final class PlayerMap {
             String dim = in.readUTF();
             int count = in.readInt();
             List<Pin> list = new ArrayList<>(count);
-            for (int j = 0; j < count; j++) list.add(Pin.read(in));
+            for (int j = 0; j < count; j++) list.add(Pin.read(in, version >= 2));
             map.pins.put(dim, list);
         }
         int landmarks = in.readInt();
         for (int i = 0; i < landmarks; i++) map.landmarks.add(Landmark.read(in));
+        if (version >= 2) {
+            int rumours = in.readInt();
+            for (int i = 0; i < rumours; i++) map.rumours.add(Rumour.read(in));
+            int dims = in.readInt();
+            for (int i = 0; i < dims; i++) {
+                Long2IntOpenHashMap seen = map.glimpses(in.readUTF());
+                int count = in.readInt();
+                for (int j = 0; j < count; j++) seen.put(in.readLong(), in.readInt());
+            }
+            map.deathSeen = in.readUTF();
+            if (in.readBoolean())
+                map.mooring = new Mooring(in.readUTF(), in.readInt(), in.readInt(), in.readUTF(), new UUID(in.readLong(), in.readLong()));
+        }
         return map;
     }
 }

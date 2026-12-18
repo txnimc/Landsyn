@@ -1,10 +1,12 @@
 package ol1v3.wayfarermap.client;
 
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.io.DataInputStream;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import ol1v3.wayfarermap.WayfarerMap;
 import ol1v3.wayfarermap.client.render.RegionCache;
@@ -20,6 +22,11 @@ public final class ClientMap {
     public record OtherPlayer(String name, float x, float z, float yaw) {
     }
 
+    /** A ripple someone sent; {@code at} the clock in milliseconds when it arrived. */
+    public record Ping(String name, float x, float z, long at) {
+        public static final long LIFE = 12000;
+    }
+
     public static boolean serverHasMod;
     public static boolean sharingAllowed = true;
     public static String dimension = "";
@@ -29,6 +36,13 @@ public final class ClientMap {
     public static List<Pin> pins = List.of();
     public static List<Landmark> landmarks = List.of();
     public static List<OtherPlayer> players = List.of();
+    /** Land only seen from afar (bit 31 marks an entry, the rest is the server's Glimpses.pack). */
+    public static final Long2IntOpenHashMap GLIMPSES = new Long2IntOpenHashMap();
+    public static List<Landmark> rumours = List.of();
+    public static BlockPos grave;
+    public static BlockPos mooring;
+    public static String mooringKind = "boat";
+    public static final List<Ping> PINGS = new ArrayList<>();
     public static Integer homeX, homeZ;
     public static boolean visibleToOthers = true;
     /** Bumped whenever chunks change, so screens know to look again. */
@@ -45,6 +59,10 @@ public final class ClientMap {
         serverHasMod = false;
         dimension = "";
         CHUNKS.clear();
+        GLIMPSES.clear();
+        rumours = List.of();
+        grave = mooring = null;
+        PINGS.clear();
         pins = List.of();
         landmarks = List.of();
         players = List.of();
@@ -75,6 +93,8 @@ public final class ClientMap {
                     mappable = in.readBoolean();
                     minY = in.readInt();
                     CHUNKS.clear();
+                    GLIMPSES.clear();
+                    PINGS.clear();
                     RegionCache.clear();
                     revision++;
                 }
@@ -89,6 +109,7 @@ public final class ClientMap {
                         byte[] data = new byte[ChunkSummary.SIZE];
                         in.readFully(data);
                         CHUNKS.put(ChunkKey.of(x, z), new ChunkSummary(biome, data));
+                        GLIMPSES.remove(ChunkKey.of(x, z));
                         RegionCache.chunkChanged(x, z);
                     }
                     revision++;
@@ -110,6 +131,28 @@ public final class ClientMap {
                     List<Landmark> list = new ArrayList<>(count);
                     for (int i = 0; i < count; i++) list.add(Landmark.read(in));
                     landmarks = list;
+                    int told = in.readInt();
+                    List<Landmark> heard = new ArrayList<>(told);
+                    for (int i = 0; i < told; i++) heard.add(Landmark.read(in));
+                    rumours = heard;
+                    grave = in.readBoolean() ? new BlockPos(in.readInt(), 0, in.readInt()) : null;
+                    mooring = in.readBoolean() ? new BlockPos(in.readInt(), 0, in.readInt()) : null;
+                    if (mooring != null) mooringKind = in.readUTF();
+                }
+                case Msg.S_GLIMPSES -> {
+                    int count = in.readInt();
+                    for (int i = 0; i < count; i++) {
+                        long key = in.readLong();
+                        int bits = in.readInt();
+                        if (CHUNKS.containsKey(key)) continue;
+                        GLIMPSES.put(key, bits | 1 << 31);
+                        RegionCache.chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
+                    }
+                    revision++;
+                }
+                case Msg.S_PING -> {
+                    PINGS.add(new Ping(in.readUTF(), in.readFloat(), in.readFloat(), System.nanoTime() / 1_000_000));
+                    MapSounds.ping();
                 }
                 case Msg.S_PLAYERS -> {
                     int count = in.readInt();

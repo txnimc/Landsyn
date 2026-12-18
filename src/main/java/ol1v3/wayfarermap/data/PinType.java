@@ -7,7 +7,9 @@ public enum PinType {
     HOUSE("house"),
     CAVE("cave"),
     CROSS("cross"),
-    STAR("star");
+    STAR("star"),
+    /** Words written straight onto the map, without an icon. */
+    NOTE("note");
 
     public final String id;
 
