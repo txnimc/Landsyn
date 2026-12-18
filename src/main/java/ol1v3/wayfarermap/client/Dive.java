@@ -38,6 +38,8 @@ public final class Dive {
     private static boolean down;
     private static float at;
     private static long last;
+    /** How fast it goes, per millisecond: turned around halfway, it swings over instead of bouncing. */
+    private static float speed;
     private static float frameMs;
     private static boolean moved, arrived;
     /** The zoom at the map's end of the way, and its middle when that is not the player. */
@@ -93,12 +95,25 @@ public final class Dive {
         running = true;
         down = goingDown;
         at = where;
+        speed = pace();
         far = zoom;
         last = System.nanoTime();
         held = moved = arrived = false;
         room = 1;
         turn = Float.NaN;
         eye = null;
+        MapSounds.wind();
+    }
+
+    private static float pace() {
+        return down ? -1 / CLOSE_MS : 1 / OPEN_MS;
+    }
+
+    /** Back to where it came from, from wherever it is now. */
+    public static void turnBack() {
+        down = !down;
+        if (held) last = System.nanoTime();
+        held = arrived = false;
         MapSounds.wind();
     }
 
@@ -127,10 +142,9 @@ public final class Dive {
         // a slow frame must not skip the way
         frameMs = Math.min(50f, (now - last) / 1_000_000f);
         last = now;
-        at += down ? -frameMs / CLOSE_MS : frameMs / OPEN_MS;
-        if (at > 0 && at < 1) return;
-        at = down ? 0 : 1;
-        arrived = true;
+        speed += (pace() - speed) * (1 - (float) Math.exp(-frameMs / 90));
+        at = Math.clamp(at + speed * frameMs, 0f, 1f);
+        arrived = at == (down ? 0 : 1);
     }
 
     /** For the map's frame, after the world's; true when the dive has just arrived. */
@@ -184,10 +198,10 @@ public final class Dive {
     /** How thick the cloud is: one long swell, thickest where world and map are half and half. */
     static float veil() {
         if (!running || at <= 0 || at >= 1) return 0;
-        double first = gone() * 0.045, t = Math.log(distance() / first) / Math.log(gone() * 3.25 / first);
+        double first = gone() * 0.014, t = Math.log(distance() / first) / Math.log(gone() * 6 / first);
         if (t <= 0 || t >= 1) return 0;
         double swell = Math.sin(Math.PI * t);
-        return (float) (0.8 * swell * swell) * smooth((1 - at) / 0.2f);
+        return (float) (swell * swell) * smooth((1 - at) / 0.35f);
     }
 
     static float wind() {

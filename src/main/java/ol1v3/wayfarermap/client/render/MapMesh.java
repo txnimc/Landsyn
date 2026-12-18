@@ -57,6 +57,15 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
         };
     }
 
+    /** The clouds of the dive, over the whole screen: the shader works out what the camera sees of them from its direction and distance. */
+    public static Content veil(Matrix3x2f pose, MapView view, Mood mood, int width, int height, int alpha) {
+        float turn = (float) Math.toRadians(view.yaw()), away = (float) Math.log(Math.max(view.distance(), 0.01f));
+        return out -> {
+            for (int k = 0; k < 4; k++)
+                vertex(out, pose, (k >> 1) * width, k == 1 || k == 2 ? height : 0, turn, away, 255, 255, 255, alpha, 0, 0, 1, Math.round(view.tilt() * 100), mood);
+        };
+    }
+
     /** A sprite of one of the procedural kinds of {@code map_marks.fsh}, centred on x, y. */
     public static Content mark(Matrix3x2f pose, float x, float y, float halfWidth, float halfHeight, int kind, int extra, int argb, Mood mood) {
         return out -> {

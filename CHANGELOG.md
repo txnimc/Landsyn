@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- The clouds on the way to the map are lighter, come and go more slowly, and are real layers that turn and fall away with the land.
+- Escape or the map key on the way turns the movement around from where it is, instead of cutting it off.
+
 ## 0.3.1
 
 - Opening and closing the map is one continuous movement: the camera turns, rises and leans over all the way, and the map turns along with the world while it fades in.

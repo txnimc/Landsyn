@@ -89,15 +89,26 @@ public class MapScreen extends Screen {
         return false;
     }
 
-    /** Back into the world the way you came; a second press skips it. */
+    /** Back into the world the way you came, also from halfway up. */
     @Override
     public void onClose() {
-        if (Dive.running() || !ClientMap.mappable || !Dive.possible()) {
+        if (Dive.running()) {
+            if (!closing) turnBack();
+            return;
+        }
+        if (!ClientMap.mappable || !Dive.possible()) {
             if (!closing) MapSounds.close();
             leave();
             return;
         }
         goDown();
+    }
+
+    private void turnBack() {
+        closing = !closing;
+        Dive.turnBack();
+        if (closing) MapSounds.close();
+        else MapSounds.open();
     }
 
     private void goDown() {
@@ -284,7 +295,7 @@ public class MapScreen extends Screen {
         float veil = Dive.veil();
         if (veil > 0) {
             submit(g, new MapMesh(MapPipelines.VEIL, noises, screen, screen,
-                MapMesh.mark(pose, width / 2f, height / 2f, width / 2f, height / 2f, 1, Math.round(Dive.at() * 1000), Math.round(veil * 255) << 24 | 0xFFFFFF, mood)));
+                MapMesh.veil(pose, eye, mood, width, height, Math.round(veil * 255))));
         }
     }
 
@@ -796,7 +807,8 @@ public class MapScreen extends Screen {
             return super.keyPressed(event);
         }
         if (MapKey.KEY.matches(event)) {
-            onClose();
+            if (Dive.running()) turnBack();
+            else onClose();
             return true;
         }
         if (Dive.running()) return super.keyPressed(event);

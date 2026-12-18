@@ -19,30 +19,58 @@ layout(location = 6) in vec4 mood;
 
 layout(location = 0) out vec4 fragColor;
 
-// The clouds drifting over the blend of world and map: thick enough to blur the two together, never a white wall. vertexColor.a: how thick; kind.y: how far through (0..1000),
-// which makes them rush past.
+// The clouds between world and map: banks lying one above the other over the land, seen by the same camera, so they
+// turn with it, slide past each other and fall away below as it rises. Each bank is cut into slices that shrink towards
+// its top, which makes heaps with sides. vertexColor.a: how thick; worldUv: the camera's direction (radians) and the
+// logarithm of how far away it is; kind.y: its tilt off straight down, in 1/100 degrees.
+const int BANKS = 4;
+const int SLICES = 6;
+const float STEP = 1.9; // each bank is this much further up than the one below
+const float FOCAL = 1.35;
+
+// without derivatives, which jump where the banks change places
+float noise(vec2 q) {
+    return textureLod(Sampler2, q, 0.0).r;
+}
+
 void main() {
     vec2 p = (gl_FragCoord.xy / ScreenSize - 0.5) * vec2(ScreenSize.x / ScreenSize.y, 1.0);
-    float through = kind.y / 1000.0;
     float thick = vertexColor.a;
-    float sum = 0.0;
-    float weight = 0.0;
-    // layers growing towards the eye, each fading in and out as it passes
-    for (int i = 0; i < 4; i++) {
-        float f = fract(through * 1.6 + float(i) * 0.25);
-        float scale = mix(1.5, 0.22, f);
-        vec2 q = p * scale + vec2(float(i) * 0.37, float(i) * 0.61);
-        float n = texture(Sampler2, q * 0.42).r * 0.62 + texture(Sampler2, q * 1.1 + 0.3).g * 0.38;
-        float w = sin(f * 3.14159265);
-        sum += n * w;
-        weight += w;
+    float tilt = radians(kind.y / 100.0);
+    float c = cos(tilt), s = sin(tilt);
+    vec2 right = vec2(-cos(worldUv.x), -sin(worldUv.x)), ahead = vec2(-sin(worldUv.x), cos(worldUv.x));
+    float below = max(FOCAL * c - p.y * s, 0.12);
+    float level = worldUv.y / log(STEP);
+    float edge = 0.67 - thick * 0.1;
+    vec2 drift = vec2(GameTime * 12.0, GameTime * 6.0);
+
+    vec3 light = vec3(0.0);
+    float seen = 1.0;
+    // from the nearest bank down, and each from its top
+    for (int i = 0; i < BANKS; i++) {
+        float up = fract(level) + float(i), id = floor(level) - float(i);
+        float away = pow(STEP, up); // how far the camera is, as a multiple of the bank's height
+        float present = 1.0 - smoothstep(float(BANKS) - 1.6, float(BANKS), up);
+        vec2 place = fract(vec2(id * 0.3719, id * 0.6180)) + drift;
+        for (int k = SLICES - 1; k >= 0 && seen > 0.03; k--) {
+            float high = float(k) / float(SLICES - 1);
+            float tall = 1.0 + 0.32 * high;
+            float u = away / tall;
+            if (u <= 1.02) continue;
+            float reach = (u - 1.0) * c / below * tall;
+            vec2 q = (right * (p.x * reach) + ahead * ((FOCAL * s + p.y * c) * reach - u * s * tall)) * 0.2 + place;
+            float n = noise(q) * 0.66 + noise(q * 3.1 + 0.31) * 0.24 + noise(q * 8.3 + 0.67) * 0.10;
+            float cut = edge + 0.22 * high * high;
+            float a = smoothstep(cut, cut + 0.1, n) * present * smoothstep(1.02, 1.7, u) * 0.5;
+            float lit = 0.69 + 0.31 * sqrt(high);
+            light += vec3(lit, lit * 0.995, mix(lit, 1.0, 0.35)) * a * seen;
+            seen *= 1.0 - a;
+        }
     }
-    float n = sum / max(weight, 0.001);
-    float edge = 0.86 - thick * 0.72;
-    float a = smoothstep(edge, edge + 0.5, n) * (0.25 + 0.65 * thick);
-    vec3 color = mix(vec3(0.70, 0.71, 0.73), vec3(0.97, 0.955, 0.925), smoothstep(0.25, 0.75, n));
+    float covered = 1.0 - seen;
+    vec3 color = light / max(covered, 0.001);
     color = mix(color, color * vec3(0.62, 0.64, 0.68), mood.y * 0.6 + mood.w * 0.3);
     color = mix(color, color * vec3(1.02, 0.84, 0.74), mood.z);
     color = mix(color, color * vec3(0.20, 0.23, 0.34), mood.x);
-    fragColor = vec4(color, a) * ColorModulator;
+    fragColor = vec4(color, covered * min(thick * 1.3, 1.0) * 0.62) * ColorModulator;
 }

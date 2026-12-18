@@ -89,6 +89,14 @@ public final class Checks implements CheckSet {
             return ol1v3.comparator.api.Checks.result(open, "map told to close, diving: " + Dive.running());
         });
 
+        // the map's key, as pressed while the map is open
+        ol1v3.comparator.api.Checks.register("map_key", () -> {
+            boolean open = Minecraft.getInstance().gui.screen() instanceof MapScreen;
+            var key = com.mojang.blaze3d.platform.InputConstants.getKey(ol1v3.wayfarermap.client.MapKey.KEY.saveString());
+            if (open) Minecraft.getInstance().gui.screen().keyPressed(new net.minecraft.client.input.KeyEvent(key.getValue(), 0, 0, false));
+            return ol1v3.comparator.api.Checks.result(open, "map key pressed, diving: " + Dive.running());
+        });
+
         // crosses off the first pin, writes a note, pings, and tells two rumours
         ol1v3.comparator.api.Checks.register("map_extras", () -> {
             if (ClientMap.pins.isEmpty()) return ol1v3.comparator.api.Checks.result(false, "no pins");
