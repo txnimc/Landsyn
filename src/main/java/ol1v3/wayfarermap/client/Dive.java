@@ -36,6 +36,9 @@ public final class Dive {
     private static float feet;
     /** How much of the way back from the player is free of walls and trees. */
     private static float room = 1;
+    /** How fast something in the way pushes the camera in, in blocks a second. */
+    private static final float SQUEEZE = 80;
+    private static float frameMs;
     /** Set by the playtest to look at one moment. */
     private static boolean held;
     /** When the dive was last going on, for {@link #clearView}. */
@@ -105,6 +108,7 @@ public final class Dive {
         // a slow frame must not skip the way
         float ms = Math.min(50f, (now - last) / 1_000_000f);
         last = now;
+        frameMs = ms;
         at += down ? -ms / CLOSE_MS : ms / OPEN_MS;
         if (at > 0 && at < 1) return;
         at = down ? 0 : 1;
@@ -228,7 +232,10 @@ public final class Dive {
             HitResult hit = entity.level().clip(new ClipContext(middle, middle.add(back), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
             if (hit.getType() != HitResult.Type.MISS) clear = (float) Math.min(1, hit.getLocation().distanceTo(middle) * 0.85 / Math.max(0.01, back.length()));
         }
-        room = held || clear < room ? clear : room + (clear - room) * 0.12f;
+        if (held) room = clear;
+        else if (clear > room) room += (clear - room) * (1 - (float) Math.exp(-frameMs / 65));
+        // a tree that comes into the way on the way down must not snap the camera forward
+        else room = Math.max(clear, room - SQUEEZE * frameMs / 1000 / (float) Math.max(0.01, back.length()));
         float side = Mth.lerp(smooth(w * 1.4f - 0.4f), room, 1);
         return new Pose(middle.add(back.x * side, back.y, back.z * side), newYaw, newPitch);
     }
