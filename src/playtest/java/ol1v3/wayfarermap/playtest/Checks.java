@@ -5,10 +5,14 @@ import net.minecraft.server.level.ServerPlayer;
 import ol1v3.comparator.api.CheckSet;
 import ol1v3.wayfarermap.api.WayfarerMapApi;
 import ol1v3.wayfarermap.client.ClientMap;
+import ol1v3.wayfarermap.client.Dive;
+import ol1v3.wayfarermap.client.MapExport;
 import ol1v3.wayfarermap.client.MapScreen;
 import ol1v3.wayfarermap.client.render.RegionCache;
+import ol1v3.wayfarermap.data.PinType;
 import ol1v3.wayfarermap.net.Msg;
 import ol1v3.wayfarermap.platform.Platform;
+import ol1v3.wayfarermap.server.Discoveries;
 
 /**
  * This mod's playtest checks, run from a script with `java <name> [argument]` (dev/playtest/README.md). This source
@@ -60,6 +64,80 @@ public final class Checks implements CheckSet {
             screen.lookAt(Double.parseDouble(p[0]), Double.parseDouble(p[1]), Float.parseFloat(p[2]));
             if (Minecraft.getInstance().gui.screen() != screen) Minecraft.getInstance().gui.setScreen(screen);
             return ol1v3.comparator.api.Checks.result(true, "map open at " + arg.trim());
+        });
+
+        // java map_here <blocks per gui pixel>: the map centred on the player
+        ol1v3.comparator.api.Checks.registerWithArgument("map_here", arg -> {
+            MapScreen screen = Minecraft.getInstance().gui.screen() instanceof MapScreen open ? open : new MapScreen();
+            var player = Minecraft.getInstance().player;
+            screen.lookAt(player.getX(), player.getZ(), Float.parseFloat(arg.trim()));
+            if (Minecraft.getInstance().gui.screen() != screen) Minecraft.getInstance().gui.setScreen(screen);
+            return ol1v3.comparator.api.Checks.result(true, "map open at the player, " + arg.trim());
+        });
+
+        // java dive <0..1>: the way between the world and the map, frozen at one moment (0.45 is inside the cloud)
+        ol1v3.comparator.api.Checks.registerWithArgument("dive", arg -> {
+            boolean possible = Dive.possible();
+            if (!(Minecraft.getInstance().gui.screen() instanceof MapScreen)) Minecraft.getInstance().gui.setScreen(new MapScreen());
+            Dive.hold(Float.parseFloat(arg.trim()));
+            return ol1v3.comparator.api.Checks.result(possible, "dive held at " + arg.trim() + ", open sky: " + possible);
+        });
+
+        ol1v3.comparator.api.Checks.register("close_map", () -> {
+            boolean open = Minecraft.getInstance().gui.screen() instanceof MapScreen;
+            if (open) Minecraft.getInstance().gui.screen().onClose();
+            return ol1v3.comparator.api.Checks.result(open, "map told to close, diving: " + Dive.goingDown());
+        });
+
+        // crosses off the first pin, writes a note, pings, and tells two rumours
+        ol1v3.comparator.api.Checks.register("map_extras", () -> {
+            if (ClientMap.pins.isEmpty()) return ol1v3.comparator.api.Checks.result(false, "no pins");
+            int id = ClientMap.pins.getFirst().id();
+            ClientMap.send(Msg.build(Msg.C_CROSS_PIN, out -> out.writeInt(id)));
+            ClientMap.send(Msg.build(Msg.C_ADD_PIN, out -> {
+                out.writeInt(40);
+                out.writeInt(-40);
+                out.writeByte(PinType.NOTE.ordinal());
+                out.writeUTF("good fishing here");
+            }));
+            MapScreen.ping(-60, 90);
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            server.execute(() -> {
+                for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                    WayfarerMapApi.addRumour(player, "test:altar", player.level(), 420, -260, "structure/minecraft:stronghold", "The Elder");
+                    Discoveries.tell(player);
+                }
+            });
+            return ol1v3.comparator.api.Checks.result(true, "crossed a pin, wrote a note, pinged");
+        });
+
+        ol1v3.comparator.api.Checks.register("map_extras_arrived", () -> {
+            boolean crossed = ClientMap.pins.stream().anyMatch(p -> p.crossed());
+            boolean note = ClientMap.pins.stream().anyMatch(p -> PinType.of(p.type()) == PinType.NOTE);
+            return ol1v3.comparator.api.Checks.result(crossed && note && !ClientMap.PINGS.isEmpty() && !ClientMap.rumours.isEmpty(),
+                "crossed " + crossed + ", note " + note + ", pings " + ClientMap.PINGS.size() + ", rumours " + ClientMap.rumours
+                    + ", landmarks " + ClientMap.landmarks + ", grave " + ClientMap.grave + ", mooring " + ClientMap.mooring + ", seen from afar " + ClientMap.GLIMPSES.size());
+        });
+
+        // java map_marker grave|mooring|glimpses|structure yes|no
+        ol1v3.comparator.api.Checks.registerWithArgument("map_marker", arg -> {
+            String[] p = arg.trim().split("\\s+");
+            boolean there = switch (p[0]) {
+                case "grave" -> ClientMap.grave != null;
+                case "mooring" -> ClientMap.mooring != null;
+                case "glimpses" -> !ClientMap.GLIMPSES.isEmpty();
+                default -> ClientMap.landmarks.stream().anyMatch(l -> l.icon().startsWith("structure/"));
+            };
+            return ol1v3.comparator.api.Checks.result(there == p[1].equals("yes"), p[0] + " on the map: " + there);
+        });
+
+        ol1v3.comparator.api.Checks.register("map_export", () -> {
+            MapExport.start();
+            return ol1v3.comparator.api.Checks.result(true, "saving the map");
+        });
+        ol1v3.comparator.api.Checks.register("map_exported", () -> {
+            java.io.File[] files = new java.io.File(Minecraft.getInstance().gameDirectory, "screenshots").listFiles((d, n) -> n.startsWith("map_"));
+            return ol1v3.comparator.api.Checks.result(!MapExport.working() && files != null && files.length > 0, "pictures: " + java.util.Arrays.toString(files));
         });
 
         ol1v3.comparator.api.Checks.register("map_painted", () -> ol1v3.comparator.api.Checks.result(RegionCache.pending() == 0,

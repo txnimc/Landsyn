@@ -114,6 +114,22 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
         };
     }
 
+    /** The screen a region can cover, with its mountains and trees. */
+    public static ScreenRectangle landBounds(MapView view, RegionCache.Region region) {
+        double ox = (double) region.rx * RegionPainter.REGION_BLOCKS, oz = (double) region.rz * RegionPainter.REGION_BLOCKS;
+        float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
+        for (int k = 0; k < 8; k++) {
+            double wx = ox + (k & 1) * RegionPainter.REGION_BLOCKS, wz = oz + (k >> 1 & 1) * RegionPainter.REGION_BLOCKS;
+            float h = view.relief() <= 0 ? 0 : (k & 4) == 0 ? view.rise(-4) : view.rise(region.top) + 24;
+            float x = view.x(wx, wz, h), y = view.y(wz, h);
+            x0 = Math.min(x0, x);
+            x1 = Math.max(x1, x);
+            y0 = Math.min(y0, y);
+            y1 = Math.max(y1, y);
+        }
+        return new ScreenRectangle((int) Math.floor(x0), (int) Math.floor(y0), (int) Math.ceil(x1 - x0) + 2, (int) Math.ceil(y1 - y0) + 2);
+    }
+
     private static void row(MapView view, float[] heights, double ox, double oz, int cell, int step, float[] xs, float[] ys) {
         double wz = oz + cell * 4;
         for (int i = 0; i < xs.length; i++) {

@@ -26,6 +26,8 @@ public final class RegionCache {
         public final int rx, rz;
         GpuImage paint, mask;
         float[] heights, trees;
+        /** The highest ground, for how much screen the region can cover. */
+        float top;
         boolean dirty = true;
         boolean painting;
         int stamp;
@@ -134,6 +136,8 @@ public final class RegionCache {
                 r.mask.upload(result.mask());
                 r.heights = result.heights();
                 r.trees = result.trees();
+                r.top = 0;
+                for (float h : r.heights) r.top = Math.max(r.top, h);
             } catch (Exception e) {
                 WayfarerMap.LOG.error("Could not upload map region {},{}", r.rx, r.rz, e);
             }

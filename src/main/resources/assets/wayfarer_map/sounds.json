@@ -1,0 +1,72 @@
+{
+  "open": {
+    "sounds": [
+      {
+        "name": "minecraft:item/book/open_flip1"
+      },
+      {
+        "name": "minecraft:item/book/open_flip2"
+      },
+      {
+        "name": "minecraft:item/book/open_flip3"
+      }
+    ]
+  },
+  "close": {
+    "sounds": [
+      {
+        "name": "minecraft:item/book/close_put1"
+      },
+      {
+        "name": "minecraft:item/book/close_put2"
+      }
+    ]
+  },
+  "quill": {
+    "sounds": [
+      {
+        "name": "minecraft:ui/cartography_table/drawmap1"
+      },
+      {
+        "name": "minecraft:ui/cartography_table/drawmap2"
+      },
+      {
+        "name": "minecraft:ui/cartography_table/drawmap3"
+      }
+    ]
+  },
+  "strike": {
+    "sounds": [
+      {
+        "name": "minecraft:item/brush/brushing_generic1"
+      },
+      {
+        "name": "minecraft:item/brush/brushing_generic2"
+      },
+      {
+        "name": "minecraft:item/brush/brushing_generic3"
+      }
+    ]
+  },
+  "ping": {
+    "sounds": [
+      {
+        "name": "minecraft:block/amethyst/resonate1"
+      },
+      {
+        "name": "minecraft:block/amethyst/resonate2"
+      },
+      {
+        "name": "minecraft:block/amethyst/resonate3"
+      }
+    ]
+  },
+  "wind": {
+    "sounds": [
+      {
+        "name": "minecraft:item/elytra/elytra_loop",
+        "stream": true
+      }
+    ]
+  }
+}

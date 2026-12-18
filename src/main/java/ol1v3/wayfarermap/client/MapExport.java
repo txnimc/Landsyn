@@ -1,0 +1,196 @@
+package ol1v3.wayfarermap.client;
+
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import javax.imageio.ImageIO;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Util;
+import ol1v3.wayfarermap.WayfarerMap;
+import ol1v3.wayfarermap.client.render.Noise;
+import ol1v3.wayfarermap.client.render.RegionCache;
+import ol1v3.wayfarermap.client.render.RegionPainter;
+import ol1v3.wayfarermap.data.ChunkKey;
+import ol1v3.wayfarermap.data.Landmark;
+import ol1v3.wayfarermap.data.Pin;
+import ol1v3.wayfarermap.data.PinType;
+
+/** Saves everything explored in this dimension as one picture in the screenshots folder, painted on its own thread. */
+public final class MapExport {
+    private static final int LARGEST = 6144;
+    private static volatile boolean working;
+    private static volatile Component message;
+    private static volatile long messageAt;
+
+    private record Stamp(Identifier texture, double x, double z, int size, boolean crossed, String text, boolean note) {
+    }
+
+    private MapExport() {
+    }
+
+    /** What to show about the last export, or null. */
+    static Component message() {
+        return working ? Component.translatable("wayfarer_map.export.working") : message != null && System.nanoTime() - messageAt < 6_000_000_000L ? message : null;
+    }
+
+    public static boolean working() {
+        return working;
+    }
+
+    private static void done(Component text) {
+        message = text;
+        messageAt = System.nanoTime();
+        working = false;
+    }
+
+    public static void start() {
+        if (working || ClientMap.CHUNKS.isEmpty()) return;
+        int x0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
+        TreeSet<Long> keys = new TreeSet<>();
+        for (long key : ClientMap.CHUNKS.keySet()) {
+            int x = ChunkKey.x(key), z = ChunkKey.z(key);
+            x0 = Math.min(x0, x);
+            x1 = Math.max(x1, x);
+            z0 = Math.min(z0, z);
+            z1 = Math.max(z1, z);
+            for (int dz = -1; dz <= 1; dz += 2)
+                for (int dx = -1; dx <= 1; dx += 2)
+                    keys.add(ChunkKey.of(Math.floorDiv(x + dx * 2, RegionPainter.REGION_CHUNKS), Math.floorDiv(z + dz * 2, RegionPainter.REGION_CHUNKS)));
+        }
+        working = true;
+        List<RegionPainter.Snapshot> snapshots = new ArrayList<>(keys.size());
+        for (long key : keys) snapshots.add(RegionCache.snapshot(ChunkKey.x(key), ChunkKey.z(key)));
+        List<Stamp> stamps = stamps();
+        int edge = 6; // chunks of bare paper around it
+        int bx = (x0 - edge) * 16, bz = (z0 - edge) * 16, w = (x1 - x0 + 1 + 2 * edge) * 16, h = (z1 - z0 + 1 + 2 * edge) * 16;
+        File folder = new File(Minecraft.getInstance().gameDirectory, "screenshots");
+        Thread thread = new Thread(() -> {
+            try {
+                File file = new File(folder, "map_" + Util.getFilenameFormattedDateTime() + ".png");
+                folder.mkdirs();
+                write(snapshots, stamps, bx, bz, w, h, file);
+                done(Component.translatable("wayfarer_map.export.done", "screenshots/" + file.getName()));
+            } catch (Throwable t) {
+                WayfarerMap.LOG.error("Could not save the map as a picture", t);
+                done(Component.translatable("wayfarer_map.export.failed"));
+            }
+        }, "Wayfarer Map export");
+        thread.setDaemon(true);
+        thread.setPriority(Thread.MIN_PRIORITY);
+        thread.start();
+    }
+
+    private static List<Stamp> stamps() {
+        List<Stamp> list = new ArrayList<>();
+        for (Landmark landmark : ClientMap.landmarks) {
+            boolean sketch = landmark.icon().startsWith("structure/");
+            Identifier texture = MapScreen.landmarkTexture(landmark.icon(), false);
+            if (texture != null) list.add(new Stamp(texture, landmark.x(), landmark.z(), sketch ? 56 : 32, false, landmark.label(), false));
+        }
+        if (ClientMap.homeX != null) list.add(new Stamp(MapScreen.icon("bed"), ClientMap.homeX, ClientMap.homeZ, 26, false, "", false));
+        for (Pin pin : ClientMap.pins) {
+            PinType type = PinType.of(pin.type());
+            list.add(new Stamp(MapScreen.icon("pin_" + type.id), pin.x(), pin.z(), 24, pin.crossed(), pin.label(), type == PinType.NOTE));
+        }
+        return list;
+    }
+
+    private static void write(List<RegionPainter.Snapshot> snapshots, List<Stamp> stamps, int bx, int bz, int w, int h, File file) throws IOException {
+        double scale = Math.min(1, LARGEST / (double) Math.max(w, h));
+        int iw = Math.max(1, (int) (w * scale)), ih = Math.max(1, (int) (h * scale));
+        BufferedImage image = new BufferedImage(iw, ih, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < ih; y++) {
+            for (int x = 0; x < iw; x++) {
+                float wx = (float) (x / scale), wz = (float) (y / scale);
+                float stain = Noise.fbm(wx / 300, wz / 300, 51, 3), grain = Noise.rand(x, y, 52);
+                float edge = Math.min(1, Math.min(Math.min(x, iw - x), Math.min(y, ih - y)) / (0.06f * Math.min(iw, ih)));
+                float k = (1.02f - 0.24f * stain + 0.04f * grain) * (0.76f + 0.24f * edge);
+                image.setRGB(x, y, rgb(213 * k, 190 * k, 149 * k));
+            }
+        }
+        int size = RegionPainter.REGION_BLOCKS;
+        Graphics2D g = image.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        BufferedImage tile = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        for (RegionPainter.Snapshot snapshot : snapshots) {
+            RegionPainter.Result result = RegionPainter.paint(snapshot);
+            for (int z = 0; z < size; z++) {
+                for (int x = 0; x < size; x++) {
+                    int mask = result.mask()[x / 2 + z / 2 * RegionPainter.MASK];
+                    float wobble = Noise.fbm((snapshot.rx() * size + x) / 42f, (snapshot.rz() * size + z) / 42f, 53, 3) - 0.5f;
+                    float edge = (mask >> 16 & 255) / 255f + wobble * 0.4f;
+                    float reveal = smooth((edge - 0.40f) / 0.18f);
+                    float pencil = Math.max((mask >> 8 & 255) / 255f * 0.7f, (mask & 255) / 255f * ((x + size - z) % 8 < 3 ? 0.5f : 0)) * (1 - reveal);
+                    int paint = result.paint()[x + z * size] & 0xFFFFFF;
+                    tile.setRGB(x, z, reveal >= pencil ? Math.round(reveal * 255) << 24 | paint : Math.round(pencil * 255) << 24 | 0x453A33);
+                }
+            }
+            int px0 = (int) Math.round(((double) snapshot.rx() * size - bx) * scale), pz0 = (int) Math.round(((double) snapshot.rz() * size - bz) * scale);
+            int px1 = (int) Math.round(((snapshot.rx() + 1.0) * size - bx) * scale), pz1 = (int) Math.round(((snapshot.rz() + 1.0) * size - bz) * scale);
+            g.drawImage(tile, px0, pz0, px1, pz1, 0, 0, size, size, null);
+        }
+        Map<Identifier, BufferedImage> textures = new HashMap<>();
+        for (Stamp stamp : stamps) {
+            double x = (stamp.x + 0.5 - bx) * scale, y = (stamp.z + 0.5 - bz) * scale;
+            if (stamp.note) {
+                text(g, textures, stamp.text, x, y, 0.9);
+                continue;
+            }
+            stamp(g, textures, stamp.texture, x, y, stamp.size);
+            if (stamp.crossed) stamp(g, textures, MapScreen.icon("strike"), x, y, stamp.size * 1.3);
+            text(g, textures, stamp.text, x, y + stamp.size * 0.5 + 12, 0.6);
+        }
+        g.drawImage(texture(textures, Sketches.sketch("compass")), 40, 40, 150, 150, null);
+        g.dispose();
+        ImageIO.write(image, "png", file);
+    }
+
+    private static void stamp(Graphics2D g, Map<Identifier, BufferedImage> textures, Identifier id, double x, double y, double size) {
+        BufferedImage picture = texture(textures, id);
+        if (picture != null) g.drawImage(picture, (int) (x - size / 2), (int) (y - size / 2), (int) size, (int) size, null);
+    }
+
+    private static void text(Graphics2D g, Map<Identifier, BufferedImage> textures, String text, double x, double y, double scale) {
+        if (text.isEmpty() || !Handwriting.knows(text)) return;
+        BufferedImage sheet = texture(textures, Handwriting.TEXTURE);
+        if (sheet == null) return;
+        double left = x - Handwriting.width(text) * scale / 2, top = y - Handwriting.MIDDLE * scale;
+        Handwriting.layout(text, (gx, u, v) -> g.drawImage(sheet, (int) (left + gx * scale), (int) top, (int) (left + (gx + Handwriting.CELL_W) * scale),
+            (int) (top + Handwriting.CELL_H * scale), u, v, u + Handwriting.CELL_W, v + Handwriting.CELL_H, null));
+    }
+
+    /** A texture as ink: the white icons and letters turned dark, drawings kept as they are. */
+    private static BufferedImage texture(Map<Identifier, BufferedImage> textures, Identifier id) {
+        return textures.computeIfAbsent(id, i -> {
+            try (InputStream in = Minecraft.getInstance().getResourceManager().open(i)) {
+                BufferedImage read = ImageIO.read(in);
+                BufferedImage out = new BufferedImage(read.getWidth(), read.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                boolean white = !i.getPath().contains("/sketches/");
+                for (int y = 0; y < out.getHeight(); y++)
+                    for (int x = 0; x < out.getWidth(); x++) out.setRGB(x, y, white ? read.getRGB(x, y) & 0xFF000000 | 0x342418 : read.getRGB(x, y));
+                return out;
+            } catch (Exception e) {
+                return null;
+            }
+        });
+    }
+
+    private static float smooth(float x) {
+        float t = Math.clamp(x, 0f, 1f);
+        return t * t * (3 - 2 * t);
+    }
+
+    private static int rgb(float r, float g, float b) {
+        return Math.clamp((int) r, 0, 255) << 16 | Math.clamp((int) g, 0, 255) << 8 | Math.clamp((int) b, 0, 255);
+    }
+}

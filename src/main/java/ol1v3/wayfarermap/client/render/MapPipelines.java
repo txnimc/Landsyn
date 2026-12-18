@@ -11,10 +11,12 @@ import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
 import ol1v3.wayfarermap.WayfarerMap;
 
-/** The map's two GUI pipelines: the paper, and the painted land over it (with water, clouds and the fog's edge). */
+/** The map's GUI pipelines: the paper, the painted land over it (with water, clouds and the fog's edge), small moving marks, and the clouds of the dive. */
 public final class MapPipelines {
     public static final GuiPipeline PAPER = GuiPipeline.of(() -> build("paper"));
     public static final GuiPipeline TERRAIN = GuiPipeline.of(() -> build("terrain"));
+    public static final GuiPipeline MARKS = GuiPipeline.of(() -> build("marks"));
+    public static final GuiPipeline VEIL = GuiPipeline.of(() -> build("veil"));
 
     private MapPipelines() {
     }
@@ -29,7 +31,7 @@ public final class MapPipelines {
             .withVertexShader(vertex)
             .withFragmentShader(fragment)
             .withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
-            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+            .withVertexBinding(0, DefaultVertexFormat.ENTITY)
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .build();

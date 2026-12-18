@@ -1,5 +1,6 @@
 package ol1v3.wayfarermap.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -16,8 +17,11 @@ import net.minecraft.util.Mth;
 import ol1v3.wayfarermap.WayfarerMap;
 import ol1v3.wayfarermap.client.palette.Palettes;
 import ol1v3.wayfarermap.client.render.GpuImage;
+import ol1v3.wayfarermap.client.render.MapMesh;
 import ol1v3.wayfarermap.client.render.MapPipelines;
-import ol1v3.wayfarermap.client.render.MapQuad;
+import ol1v3.wayfarermap.client.render.MapView;
+import ol1v3.wayfarermap.client.render.Mood;
+import ol1v3.wayfarermap.client.render.Noise;
 import ol1v3.wayfarermap.client.render.ProceduralTextures;
 import ol1v3.wayfarermap.client.render.RegionCache;
 import ol1v3.wayfarermap.client.render.RegionPainter;
@@ -25,41 +29,63 @@ import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.Pin;
 import ol1v3.wayfarermap.data.PinType;
+import ol1v3.wayfarermap.mixin.client.GuiGraphicsExtractorAccessor;
 import ol1v3.wayfarermap.net.Msg;
 import org.joml.Matrix3x2f;
+import org.jspecify.annotations.Nullable;
 
-/** The map: a sheet of parchment over the game, painted where you have been. */
+/**
+ * The map: a sheet of parchment, painted where you have been. Far out it lies flat; coming closer the land rises from
+ * it, and closer still the view goes down through a cloud into the world again (see {@link Dive}).
+ */
 public class MapScreen extends Screen {
-    private static final float MIN_ZOOM = 0.5f, MAX_ZOOM = 16f;
-    private static final int MARGIN = 0;
-    /** Opening: a short fade, and a zoom out to the remembered zoom around where you stand. */
+    private static final float MIN_ZOOM = 0.2f, MAX_ZOOM = 16f;
+    /** The zoom at the cloud, where the map and the world change places. */
+    private static final float CLOUD_ZOOM = 0.15f;
+    /** Indoors there is no dive: a short fade, and a zoom out to the remembered zoom around where you stand. */
     private static final float FADE_MS = 50f, OPEN_MS = 420f, OPEN_START = 0.6f;
-    private static final int TEXT = 0xFFF2EBDD;
-    private static final int TEXT_DIM = 0xCCE8DFCC;
+    private static final int TEXT = 0xFFF2EBDD, TEXT_DIM = 0xCCE8DFCC;
+    private static final int INK = 0xFF34241A, HALO = 0x78E0CDA8;
 
     /** Remembered between openings, like a map you left folded at the same place. */
     private static float lastZoom = 1.5f;
     private static int selectedPin;
 
     private double centerX, centerZ;
-    private float zoom = lastZoom;
-    /** The zoom on screen: zoom, except while the opening animation runs. */
-    private float view = lastZoom * OPEN_START;
-    private long openedAt = System.nanoTime();
-    private boolean opening = true;
-    private float alpha;
-    private boolean dragged;
+    /** Blocks per pixel: where the zoom is going, and where it is on the way there. */
+    private float zoom = lastZoom, view = lastZoom;
+    private double anchorX, anchorY;
+    private float ground;
+    private MapView eye;
+    private Mood mood = Mood.CLEAR;
+
+    private long openedAt = System.nanoTime(), lastFrame = openedAt;
+    private boolean opening;
+    private boolean closing;
+    private double closeX, closeZ;
+    private float closeZoom;
+    /** Overall, and of the buttons and texts. */
+    private float alpha = 1, ui = 1;
+
+    private double dragLength;
     private EditBox nameBox;
     private int pendingX, pendingZ;
 
     public MapScreen() {
         super(Component.translatable("wayfarer_map.title"));
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) {
-            centerX = mc.player.getX();
-            centerZ = mc.player.getZ();
-        }
+        centerX = playerX();
+        centerZ = playerZ();
         if (Palettes.reload()) RegionCache.repaintAll();
+        Sketches.reload();
+        if (ClientMap.mappable && Dive.possible()) {
+            Dive.up();
+            view = CLOUD_ZOOM;
+        } else {
+            opening = true;
+            alpha = 0;
+            view = zoom * OPEN_START;
+        }
+        MapSounds.open();
     }
 
     @Override
@@ -67,168 +93,405 @@ public class MapScreen extends Screen {
         return false;
     }
 
+    /** Back into the world the way you came; a second press skips it. */
+    @Override
+    public void onClose() {
+        if (Dive.running() || !ClientMap.mappable || !Dive.possible()) {
+            if (!closing) MapSounds.close();
+            leave();
+            return;
+        }
+        goDown();
+    }
+
+    private void goDown() {
+        cancelPin();
+        closing = true;
+        opening = false;
+        closeX = centerX;
+        closeZ = centerZ;
+        closeZoom = view;
+        Dive.down();
+        MapSounds.close();
+    }
+
+    private void leave() {
+        Dive.stop();
+        Minecraft.getInstance().gui.setScreen(null);
+    }
+
     @Override
     public void removed() {
-        lastZoom = zoom;
+        // having zoomed in to go down, start from further out the next time
+        lastZoom = Math.max(zoom, 0.7f);
+        Dive.stop();
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        var player = Minecraft.getInstance().player;
+        if (player == null || player.hurtTime <= 0 || !Dive.running()) return;
+        // something bites: no time for scenery
+        if (closing) leave();
+        else arrive();
+    }
+
+    private void arrive() {
+        Dive.stop();
+        opening = false;
+        alpha = 1;
+        view = zoom;
     }
 
     // ---- geometry ----
 
-    private int left() {
-        return MARGIN;
+    private static double playerX() {
+        var p = Minecraft.getInstance().player;
+        return p == null ? 0 : p.getX();
     }
 
-    private int top() {
-        return MARGIN;
+    private static double playerZ() {
+        var p = Minecraft.getInstance().player;
+        return p == null ? 0 : p.getZ();
     }
 
-    private int right() {
-        return width - MARGIN;
+    private MapView look() {
+        return MapView.of(width, height, centerX, centerZ, ground, view);
     }
 
-    private int bottom() {
-        return height - MARGIN;
+    private MapView eye() {
+        if (eye == null) eye = look();
+        return eye;
     }
 
-    private ScreenRectangle panel() {
-        return new ScreenRectangle(left(), top(), right() - left(), bottom() - top());
+    /** The height to draw something standing at a spot. */
+    private float rise(double wx, double wz) {
+        return eye().rise(eye().relief() > 0 ? RegionCache.ground(wx, wz) : 0);
     }
 
-    private float midX() {
-        return (left() + right()) / 2f;
+    private float screenX(double wx, double wz) {
+        return eye().x(wx, wz, rise(wx, wz));
     }
 
-    private float midY() {
-        return (top() + bottom()) / 2f;
+    private float screenY(double wx, double wz) {
+        return eye().y(wz, rise(wx, wz));
     }
 
-    private float screenX(double worldX) {
-        return (float) (midX() + (worldX - centerX) / view);
+    /** The spot in the world under a point of the screen, on the ground there. */
+    private double[] world(double sx, double sy) {
+        MapView v = eye();
+        float h = v.rise(0);
+        double wx = 0, wz = 0;
+        for (int i = 0; i < 6; i++) {
+            wz = v.worldZ(sy, h);
+            wx = v.worldX(sx, wz, h);
+            if (v.relief() <= 0) break;
+            h = (h + rise(wx, wz)) / 2;
+        }
+        return new double[] {wx, wz};
     }
 
-    private float screenY(double worldZ) {
-        return (float) (midY() + (worldZ - centerZ) / view);
+    private boolean onScreen(double x, double y, double margin) {
+        return x >= -margin && x < width + margin && y >= -margin && y < height + margin;
     }
 
-    private double worldX(double sx) {
-        return centerX + (sx - midX()) * view;
+    // ---- moving ----
+
+    private void animate() {
+        long now = System.nanoTime();
+        float seconds = Math.min(0.1f, (now - lastFrame) / 1e9f);
+        lastFrame = now;
+        boolean arrived = Dive.advance();
+        if (arrived && closing) {
+            leave();
+            return;
+        }
+        if (arrived) arrive();
+        if (Dive.running()) {
+            float t = Dive.reveal();
+            float far = closing ? closeZoom : zoom;
+            view = CLOUD_ZOOM * (float) Math.pow(far / CLOUD_ZOOM, t);
+            if (closing) {
+                double k = t * t * (3 - 2 * t);
+                centerX = Mth.lerp(k, playerX(), closeX);
+                centerZ = Mth.lerp(k, playerZ(), closeZ);
+            } else {
+                centerX = playerX();
+                centerZ = playerZ();
+            }
+            ui = Math.clamp((t - 0.7f) / 0.28f, 0f, 1f);
+        } else if (opening) {
+            float ms = (now - openedAt) / 1_000_000f;
+            alpha = Math.clamp(ms / FADE_MS, 0f, 1f);
+            float t = Math.clamp(ms / OPEN_MS, 0f, 1f);
+            view = zoom * (OPEN_START + (1 - OPEN_START) * (1 - (1 - t) * (1 - t) * (1 - t)));
+            if (t >= 1) opening = false;
+            ui = 1;
+        } else {
+            ui = 1;
+            alpha = 1;
+            if (view != zoom) {
+                // towards the wanted zoom, keeping the spot under the cursor where it is
+                eye = look();
+                float h = eye.rise(0);
+                double wz = eye.worldZ(anchorY, h), wx = eye.worldX(anchorX, wz, h);
+                view *= (float) Math.pow(zoom / view, 1 - Math.exp(-seconds * 13));
+                if (Math.abs(view / zoom - 1) < 0.002f) view = zoom;
+                eye = look();
+                h = eye.rise(0);
+                double wz2 = eye.worldZ(anchorY, h);
+                centerX += wx - eye.worldX(anchorX, wz2, h);
+                centerZ += wz - wz2;
+            }
+        }
+        float here = RegionCache.ground(centerX, centerZ);
+        ground = Dive.running() ? here : ground + (here - ground) * (1 - (float) Math.exp(-seconds * 6));
+        eye = look();
     }
 
-    private double worldZ(double sy) {
-        return centerZ + (sy - midY()) * view;
+    private static int faded(int argb, float by) {
+        return Math.round((argb >>> 24) * by) << 24 | argb & 0xFFFFFF;
     }
 
-    private boolean inPanel(double x, double y) {
-        return x >= left() && x < right() && y >= top() && y < bottom();
+    private int fade(int argb) {
+        return faded(argb, alpha);
+    }
+
+    private int fadeUi(int argb) {
+        return faded(argb, alpha * ui);
     }
 
     // ---- drawing ----
 
-    private void animate() {
-        float ms = (System.nanoTime() - openedAt) / 1_000_000f;
-        alpha = Math.clamp(ms / FADE_MS, 0f, 1f);
-        if (opening && ms < OPEN_MS) {
-            float t = ms / OPEN_MS;
-            float ease = 1 - (1 - t) * (1 - t) * (1 - t); // ease out (cubic)
-            view = zoom * (OPEN_START + (1 - OPEN_START) * ease);
-        } else {
-            stopOpening();
-        }
-    }
-
-    /** Any pan or zoom by the player ends the opening animation where it is. */
-    private void stopOpening() {
-        opening = false;
-        view = zoom;
-    }
-
-    private int fade(int argb) {
-        int a = Math.round(((argb >>> 24) & 255) * alpha);
-        return (a << 24) | (argb & 0xFFFFFF);
-    }
-
     @Override
     public void extractBackground(GuiGraphicsExtractor g) {
-        animate();
-        g.fill(0, 0, width, height, fade(0x99000000));
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g) {
         animate();
+        mood = Mood.now();
         RegionCache.beginFrame();
-        ScreenRectangle panel = panel();
         Matrix3x2f pose = new Matrix3x2f(g.pose());
-
+        ScreenRectangle screen = new ScreenRectangle(0, 0, width, height);
         GpuImage noise = ProceduralTextures.noise();
-        TextureSetup paperTextures = new TextureSetup(noise.view, noise.view, noise.view,
+        TextureSetup noises = new TextureSetup(noise.view, noise.view, noise.view,
             ProceduralTextures.repeat(), ProceduralTextures.repeat(), ProceduralTextures.repeat());
-        float u0 = (float) (worldX(left()) / RegionPainter.REGION_BLOCKS), u1 = (float) (worldX(right()) / RegionPainter.REGION_BLOCKS);
-        float v0 = (float) (worldZ(top()) / RegionPainter.REGION_BLOCKS), v1 = (float) (worldZ(bottom()) / RegionPainter.REGION_BLOCKS);
-        submit(g, MapQuad.of(MapPipelines.PAPER, paperTextures, pose, left(), top(), right(), bottom(), u0, v0, u1, v1, 0, Math.round(255 * alpha), panel));
+        int opaque = Math.round(255 * alpha);
 
-        if (ClientMap.mappable) drawRegions(g, pose, panel, noise);
-
-        g.enableScissor(left(), top(), right(), bottom());
-        drawMarkers(g);
-        g.disableScissor();
-
-        drawInterface(g);
-        super.extractRenderState(g);
+        if (!Dive.inWorld()) {
+            submit(g, new MapMesh(MapPipelines.PAPER, noises, screen, screen, MapMesh.paper(pose, eye, mood, width, height, opaque)));
+            if (ClientMap.mappable) {
+                drawMonsters(g);
+                drawRegions(g, pose, screen, noise, opaque);
+                drawLife(g, noises, pose);
+            }
+            drawMarkers(g, noises, pose);
+            if (ui > 0) drawInterface(g);
+            super.extractRenderState(g);
+        } else {
+            // paint the land on the far side of the cloud while still on this one
+            RegionCache.prepare(playerX(), playerZ());
+        }
+        float veil = Dive.veil();
+        if (veil > 0) {
+            submit(g, new MapMesh(MapPipelines.VEIL, noises, screen, screen,
+                MapMesh.mark(pose, width / 2f, height / 2f, width / 2f, height / 2f, 1, Math.round(Dive.at() * 1000), Math.round(veil * 255) << 24 | 0xFFFFFF, mood)));
+        }
     }
 
-    private void drawRegions(GuiGraphicsExtractor g, Matrix3x2f pose, ScreenRectangle panel, GpuImage noise) {
+    private static void submit(GuiGraphicsExtractor g, MapMesh mesh) {
+        ((GuiGraphicsExtractorAccessor) g).wayfarer_map$renderState().addGuiElement(mesh);
+    }
+
+    private void mark(GuiGraphicsExtractor g, TextureSetup noises, Matrix3x2f pose, float x, float y, float halfW, float halfH, int kind, int extra, int argb) {
+        ScreenRectangle screen = new ScreenRectangle(0, 0, width, height);
+        ScreenRectangle bounds = screen.intersection(new ScreenRectangle((int) (x - halfW) - 1, (int) (y - halfH) - 1, (int) (2 * halfW) + 3, (int) (2 * halfH) + 3));
+        if (bounds == null) return;
+        submit(g, new MapMesh(MapPipelines.MARKS, noises, screen, bounds, MapMesh.mark(pose, x, y, halfW, halfH, kind, extra, argb, mood)));
+    }
+
+    private void drawRegions(GuiGraphicsExtractor g, Matrix3x2f pose, ScreenRectangle screen, GpuImage noise, int opaque) {
         int size = RegionPainter.REGION_BLOCKS;
-        int rx0 = Math.floorDiv((int) Math.floor(worldX(left())), size), rx1 = Math.floorDiv((int) Math.floor(worldX(right())), size);
-        int rz0 = Math.floorDiv((int) Math.floor(worldZ(top())), size), rz1 = Math.floorDiv((int) Math.floor(worldZ(bottom())), size);
+        // the ground in view is widest at the top; mountains south of the screen's edge can still reach into it
+        float low = eye.rise(0);
+        double z0 = eye.worldZ(0, low), z1 = eye.worldZ(height, low) + eye.relief() * 90;
+        double x0 = eye.worldX(0, z0, low), x1 = eye.worldX(width, z0, low);
+        int rx0 = (int) Math.floor(x0 / size), rx1 = (int) Math.floor(x1 / size);
+        int rz0 = (int) Math.floor(z0 / size), rz1 = (int) Math.floor(z1 / size);
+        int middle = (int) Math.floor(centerX / size);
         for (int rz = rz0; rz <= rz1; rz++) {
-            for (int rx = rx0; rx <= rx1; rx++) {
-                RegionCache.Region region = RegionCache.get(rx, rz);
-                if (region == null || !region.ready()) continue;
-                TextureSetup textures = new TextureSetup(region.paintView(), region.maskView(), noise.view,
-                    RegionCache.paintSampler(), RegionCache.maskSampler(), ProceduralTextures.repeat());
-                float x0 = screenX((double) rx * size), x1 = screenX((double) (rx + 1) * size);
-                float y0 = screenY((double) rz * size), y1 = screenY((double) (rz + 1) * size);
-                submit(g, MapQuad.of(MapPipelines.TERRAIN, textures, pose, x0, y0, x1, y1, rx, rz, rx + 1, rz + 1, 0, Math.round(255 * alpha), panel));
+            // from the sides to the middle: what stands nearer the middle leans over what is further out
+            for (int d = Math.max(middle - rx0, rx1 - middle); d >= 0; d--) {
+                for (int side = d == 0 ? 1 : -1; side <= 1; side += 2) {
+                    int rx = middle + d * side;
+                    if (rx < rx0 || rx > rx1) continue;
+                    RegionCache.Region region = RegionCache.get(rx, rz);
+                    if (region == null || !region.ready()) continue;
+                    ScreenRectangle bounds = screen.intersection(MapMesh.landBounds(eye, region));
+                    if (bounds == null) continue;
+                    TextureSetup textures = new TextureSetup(region.paintView(), region.maskView(), noise.view,
+                        RegionCache.paintSampler(), RegionCache.maskSampler(), ProceduralTextures.repeat());
+                    submit(g, new MapMesh(MapPipelines.TERRAIN, textures, screen, bounds, MapMesh.land(pose, eye, mood, region, width, height, opaque)));
+                }
             }
         }
     }
 
-    private void drawMarkers(GuiGraphicsExtractor g) {
-        Minecraft mc = Minecraft.getInstance();
+    private void drawMonsters(GuiGraphicsExtractor g) {
+        if (view > 9) return;
+        for (Monsters.Monster monster : Monsters.near(centerX, centerZ)) {
+            int size = (int) Math.clamp(120 / view, 26, 84);
+            float bob = Mth.sin(seconds() * 0.8f + monster.seed()) * size * 0.02f;
+            drawing(g, Sketches.sketch(monster.sketch()), screenX(monster.x(), monster.z()), screenY(monster.x(), monster.z()) + bob, size, 0xD8FFFFFF, 0);
+        }
+    }
+
+    private static float seconds() {
+        return (System.nanoTime() / 1_000_000L % 3_600_000L) / 1000f;
+    }
+
+    /** Smoke over home, firelight at night, birds over the land. */
+    private void drawLife(GuiGraphicsExtractor g, TextureSetup noises, Matrix3x2f pose) {
+        if (ClientMap.homeX != null && view < 5) {
+            float x = screenX(ClientMap.homeX + 0.5, ClientMap.homeZ + 0.5), y = screenY(ClientMap.homeX + 0.5, ClientMap.homeZ + 0.5);
+            float tall = Math.clamp(26 / view, 9, 46);
+            mark(g, noises, pose, x + 1, y - 5 - tall * 0.5f, tall * 0.32f, tall * 0.5f, 3, 17, fade(0xD0EDE8DC));
+        }
+        if (mood.night() > 0) {
+            float glow = Math.clamp(34 / view, 16, 60);
+            int color = faded(fade(0xB0FFB050), mood.night());
+            if (ClientMap.homeX != null)
+                mark(g, noises, pose, screenX(ClientMap.homeX + 0.5, ClientMap.homeZ + 0.5), screenY(ClientMap.homeX + 0.5, ClientMap.homeZ + 0.5), glow, glow, 2, 3, color);
+            for (Pin pin : ClientMap.pins)
+                if (PinType.of(pin.type()) == PinType.FIRE && !pin.crossed())
+                    mark(g, noises, pose, screenX(pin.x() + 0.5, pin.z() + 0.5), screenY(pin.x() + 0.5, pin.z() + 0.5), glow * 0.7f, glow * 0.7f, 2, pin.id() & 1023, color);
+        }
+        if (view > 3 || mood.night() > 0.5f || mood.rain() > 0.5f) return;
+        // a few birds, each flock circling its own patch of land
+        int cell = 360;
+        float time = seconds();
+        int gx0 = Math.floorDiv((int) (centerX - width * view / 2), cell), gx1 = Math.floorDiv((int) (centerX + width * view / 2), cell);
+        int gz0 = Math.floorDiv((int) (centerZ - height * view / 2), cell), gz1 = Math.floorDiv((int) (centerZ + height * view / 2), cell);
+        for (int gz = gz0; gz <= gz1; gz++) {
+            for (int gx = gx0; gx <= gx1; gx++) {
+                if (Noise.rand(gx, gz, 811) > 0.7f) continue;
+                double turn = time * (0.10 + 0.05 * Noise.rand(gx, gz, 812)) * (Noise.rand(gx, gz, 813) > 0.5f ? 1 : -1) + gx * 2.1 + gz;
+                double around = 50 + 60 * Noise.rand(gx, gz, 814);
+                double fx = (gx + 0.5) * cell + Math.cos(turn) * around, fz = (gz + 0.5) * cell + Math.sin(turn) * around * 0.7;
+                if (ClientMap.chunk((int) Math.floor(fx) >> 4, (int) Math.floor(fz) >> 4) == null) continue;
+                int count = 3 + (int) (Noise.rand(gx, gz, 815) * 4);
+                for (int b = 0; b < count; b++) {
+                    double bx = fx + (Noise.rand(b, gx, 816) - 0.5) * 34, bz = fz + (Noise.rand(b, gz, 817) - 0.5) * 26;
+                    float h = eye.rise(RegionCache.ground(fx, fz) + 34);
+                    float s = Math.clamp(3.4f / view, 2.2f, 6.5f) * (0.8f + 0.4f * Noise.rand(b, gx + gz, 818));
+                    // some beats, then a glide
+                    float beat = (time * 1.9f + b * 0.37f) % 1, rest = Math.floorMod((int) (time * 1.9f + b * 0.37f), 5) > 2 ? 0 : beat;
+                    mark(g, noises, pose, eye.x(bx, bz, h), eye.y(bz, h), s, s, 4, Math.round(rest * 1000), fade(0xE0281E18));
+                }
+            }
+        }
+    }
+
+    private void drawMarkers(GuiGraphicsExtractor g, TextureSetup noises, Matrix3x2f pose) {
+        for (Landmark rumour : ClientMap.rumours) {
+            Identifier texture = landmarkTexture(rumour.icon(), true);
+            if (texture == null) continue;
+            float x = screenX(rumour.x(), rumour.z()), y = screenY(rumour.x(), rumour.z());
+            int size = sketchSize() + 2;
+            boolean drawn = rumour.icon().startsWith("structure/");
+            drawing(g, texture, x, y, size, drawn ? 0xF0FFFFFF : 0xB04A4038, 0);
+            ink(g, rumour.label().isEmpty() ? "?" : rumour.label() + "?", x, y + size * 0.5f + 5, 0.22f, 0xD04A4038);
+        }
         if (ClientMap.homeX != null) icon(g, "bed", ClientMap.homeX + 0.5, ClientMap.homeZ + 0.5, 12, 0xFFFFFFFF, 0);
         for (Landmark landmark : ClientMap.landmarks) {
-            Identifier texture = landmarkTexture(landmark.icon());
-            float x = screenX(landmark.x() + 0.5), y = screenY(landmark.z() + 0.5);
-            iconAt(g, texture, x, y, 14, 0xFFFFFFFF, 0);
-            if (!landmark.label().isEmpty()) label(g, Component.literal(landmark.label()), x, y + 9);
+            Identifier texture = landmarkTexture(landmark.icon(), false);
+            if (texture == null) continue;
+            float x = screenX(landmark.x() + 0.5, landmark.z() + 0.5), y = screenY(landmark.x() + 0.5, landmark.z() + 0.5);
+            if (landmark.icon().startsWith("structure/")) {
+                int size = sketchSize();
+                drawing(g, texture, x, y - size * 0.35f * eye.relief(), size, 0xFFFFFFFF, 0);
+                if (!landmark.label().isEmpty()) label(g, Component.literal(landmark.label()), x, y + size / 2f);
+            } else {
+                iconAt(g, texture, x, y, 14, 0xFFFFFFFF, 0);
+                if (!landmark.label().isEmpty()) label(g, Component.literal(landmark.label()), x, y + 9);
+            }
         }
         for (Pin pin : ClientMap.pins) {
-            float x = screenX(pin.x() + 0.5), y = screenY(pin.z() + 0.5);
-            iconAt(g, pinTexture(PinType.of(pin.type())), x, y, 11, 0xFFFFFFFF, 0);
+            float x = screenX(pin.x() + 0.5, pin.z() + 0.5), y = screenY(pin.x() + 0.5, pin.z() + 0.5);
+            if (!onScreen(x, y, 150)) continue;
+            if (PinType.of(pin.type()) == PinType.NOTE) {
+                float w = ink(g, pin.label(), x, y, noteScale(), pin.crossed() ? faded(INK, 0.6f) : INK);
+                if (pin.crossed()) {
+                    g.pose().pushMatrix();
+                    g.pose().translate(x, y);
+                    g.pose().rotate(-0.03f);
+                    g.fill((int) (-w / 2) - 3, 0, (int) (w / 2) + 3, 1, fade(0xE05A2418));
+                    g.pose().popMatrix();
+                }
+                continue;
+            }
+            iconAt(g, pinTexture(PinType.of(pin.type())), x, y, 11, pin.crossed() ? 0xB0D8CDB8 : 0xFFFFFFFF, 0);
+            if (pin.crossed()) drawing(g, icon("strike"), x, y, 16, 0xFF4A1A12, 0);
             if (!pin.label().isEmpty()) label(g, Component.literal(pin.label()), x, y + 7);
         }
+        if (ClientMap.mooring != null) {
+            double wx = ClientMap.mooring.getX() + 0.5, wz = ClientMap.mooring.getZ() + 0.5;
+            boolean boat = ClientMap.mooringKind.equals("boat");
+            float sway = boat ? Mth.sin(seconds() * 1.3f) : 0;
+            iconAt(g, icon(boat ? "boat" : "mount"), screenX(wx, wz), screenY(wx, wz) + sway * 0.5f, 12, 0xFFFFFFFF, sway * 5);
+        }
+        if (ClientMap.grave != null) {
+            float x = screenX(ClientMap.grave.getX() + 0.5, ClientMap.grave.getZ() + 0.5), y = screenY(ClientMap.grave.getX() + 0.5, ClientMap.grave.getZ() + 0.5);
+            iconAt(g, icon("grave"), x, y, 14, 0xFFFFFFFF, 0);
+            label(g, Component.translatable("wayfarer_map.grave"), x, y + 9);
+        }
         for (ClientMap.OtherPlayer other : ClientMap.players) {
-            float x = screenX(other.x()), y = screenY(other.z());
+            float x = screenX(other.x(), other.z()), y = screenY(other.x(), other.z());
             iconAt(g, icon("other_player"), x, y, 10, 0xFFE9E2D0, other.yaw() + 180f);
             label(g, Component.literal(other.name()), x, y + 7);
         }
-        if (mc.player != null) icon(g, "player", mc.player.getX(), mc.player.getZ(), 12, 0xFFFFFFFF, mc.player.getYRot() + 180f);
+        var player = Minecraft.getInstance().player;
+        if (player != null) icon(g, "player", player.getX(), player.getZ(), 12, 0xFFFFFFFF, player.getYRot() + 180f);
+
+        long now = System.nanoTime() / 1_000_000;
+        ClientMap.PINGS.removeIf(ping -> now - ping.at() > ClientMap.Ping.LIFE);
+        for (ClientMap.Ping ping : ClientMap.PINGS) {
+            float age = (now - ping.at()) / (float) ClientMap.Ping.LIFE;
+            // off the map's edge: shown at the edge
+            float x = Math.clamp(screenX(ping.x(), ping.z()), 14, width - 14), y = Math.clamp(screenY(ping.x(), ping.z()), 14, height - 22);
+            mark(g, noises, pose, x, y, 24, 24, 1, Math.round(age * 1000), fade(0xFFF4E3BC));
+            mark(g, noises, pose, x, y, 22.6f, 22.6f, 1, Math.round(age * 1000), fade(0xFF9A2E1C));
+            if (player != null && !ping.name().equals(player.getGameProfile().name()))
+                label(g, Component.literal(ping.name()), x, y + 7);
+        }
+    }
+
+    private int sketchSize() {
+        return (int) Math.clamp(30 / Math.sqrt(view), 14, 58);
+    }
+
+    private float noteScale() {
+        return (float) Math.clamp(0.34 / Math.pow(view, 0.35), 0.17, 0.5);
     }
 
     private void icon(GuiGraphicsExtractor g, String name, double wx, double wz, int size, int color, float rotation) {
-        iconAt(g, icon(name), screenX(wx), screenY(wz), size, color, rotation);
+        iconAt(g, icon(name), screenX(wx, wz), screenY(wx, wz), size, color, rotation);
     }
 
     /** A white silhouette with a soft dark shadow, centred on x, y. */
     private void iconAt(GuiGraphicsExtractor g, Identifier texture, float x, float y, int size, int color, float rotation) {
-        if (x < left() - size || x > right() + size || y < top() - size || y > bottom() + size) return;
+        drawing(g, texture, x + 1, y + 1, size, 0x70000000, rotation);
+        drawing(g, texture, x, y, size, color, rotation);
+    }
+
+    private void drawing(GuiGraphicsExtractor g, Identifier texture, float x, float y, int size, int color, float rotation) {
+        if (!onScreen(x, y, size)) return;
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         if (rotation != 0) g.pose().rotate(rotation * Mth.DEG_TO_RAD);
-        int half = size / 2;
-        g.blit(GuiPipeline.TEXTURED, texture, -half + 1, -half + 1, 0, 0, size, size, 64, 64, 64, 64, fade(0x70000000));
-        g.blit(GuiPipeline.TEXTURED, texture, -half, -half, 0, 0, size, size, 64, 64, 64, 64, fade(color));
+        g.blit(GuiPipeline.TEXTURED, texture, -size / 2, -size / 2, 0, 0, size, size, 64, 64, 64, 64, fade(color));
         g.pose().popMatrix();
     }
 
@@ -241,81 +504,85 @@ public class MapScreen extends Screen {
         g.pose().popMatrix();
     }
 
+    /** Handwriting on a faint wash of bare paper, so it reads over dark woods; returns its width. */
+    private float ink(GuiGraphicsExtractor g, String text, float x, float y, float scale, int color) {
+        for (int i = 0; i < 4; i++) Handwriting.draw(g, text, x + (i % 2 * 2 - 1) * 0.8f, y + (i / 2 * 2 - 1) * 0.8f, scale, fade(HALO));
+        return Handwriting.draw(g, text, x, y, scale, fade(color));
+    }
+
     private void drawInterface(GuiGraphicsExtractor g) {
         int mx = g.mouseX(), my = g.mouseY();
 
-        // biome under the cursor (or where you stand), top right
-        Component biome = biomeName(inPanel(mx, my) ? worldX(mx) : centerOfPlayerX(), inPanel(mx, my) ? worldZ(my) : centerOfPlayerZ());
-        if (biome != null) {
-            int w = font.width(biome);
-            g.text(font, biome, right() - 10 - w, top() + 9, fade(TEXT), true);
-        }
+        // biome under the cursor, top right
+        double[] at = world(mx, my);
+        Component biome = biomeName(at[0], at[1]);
+        if (biome != null) g.text(font, biome, width - 10 - font.width(biome), 9, fadeUi(TEXT), true);
 
-        if (!ClientMap.mappable) {
-            centered(g, Component.translatable("wayfarer_map.unmappable"), midY());
-        } else if (!ClientMap.serverHasMod) {
-            centered(g, Component.translatable("wayfarer_map.no_server"), midY());
-        }
+        if (!ClientMap.mappable) centered(g, Component.translatable("wayfarer_map.unmappable"), height / 2f);
+        else if (!ClientMap.serverHasMod) centered(g, Component.translatable("wayfarer_map.no_server"), height / 2f);
+
+        drawFurniture(g);
 
         // pin shapes, down the right edge
         PinType[] types = PinType.values();
-        int px = right() - 24, py = top() + 34;
         for (int i = 0; i < types.length; i++) {
-            int y = py + i * 20;
+            int px = width - 24, y = 34 + i * 20;
             boolean selected = i == selectedPin;
-            if (selected) g.fill(px - 3, y - 3, px + 17, y + 17, fade(0x55000000));
-            boolean hover = mx >= px - 3 && mx < px + 17 && my >= y - 3 && my < y + 17;
-            int color = selected ? 0xFFFFFFFF : hover ? 0xEEFFFFFF : 0xAAFFFFFF;
-            g.blit(GuiPipeline.TEXTURED, pinTexture(types[i]), px + 1, y + 1, 0, 0, 14, 14, 64, 64, 64, 64, fade(0x60000000));
-            g.blit(GuiPipeline.TEXTURED, pinTexture(types[i]), px, y, 0, 0, 14, 14, 64, 64, 64, 64, fade(color));
+            if (selected) g.fill(px - 3, y - 3, px + 17, y + 17, fadeUi(0x55000000));
+            int color = selected ? 0xFFFFFFFF : overPinType(i, mx, my) ? 0xEEFFFFFF : 0xAAFFFFFF;
+            g.blit(GuiPipeline.TEXTURED, pinTexture(types[i]), px + 1, y + 1, 0, 0, 14, 14, 64, 64, 64, 64, fadeUi(0x60000000));
+            g.blit(GuiPipeline.TEXTURED, pinTexture(types[i]), px, y, 0, 0, 14, 14, 64, 64, 64, 64, fadeUi(color));
         }
 
         // hints, bottom left
-        int hy = bottom() - 12;
-        g.text(font, Component.translatable("wayfarer_map.hint.remove"), left() + 10, hy, fade(TEXT_DIM), true);
-        g.text(font, Component.translatable("wayfarer_map.hint.add"), left() + 10, hy - 11, fade(TEXT_DIM), true);
+        String[] hints = {"export", "ping", "remove", "cross", "add"};
+        for (int i = 0; i < hints.length; i++)
+            g.text(font, Component.translatable("wayfarer_map.hint." + hints[i]), 10, height - 12 - i * 11, fadeUi(TEXT_DIM), true);
+        Component saved = MapExport.message();
+        if (saved != null) centered(g, saved, height - 30);
 
         // visible to other players, bottom right
         if (ClientMap.serverHasMod && ClientMap.sharingAllowed) {
             Component text = Component.translatable("wayfarer_map.visible");
-            int w = font.width(text);
-            int bx = right() - 10 - w - 14, by = bottom() - 13;
-            g.fill(bx, by, bx + 9, by + 9, fade(0xFFE8DFCC));
-            g.fill(bx + 1, by + 1, bx + 8, by + 8, fade(0xFF3a2a1c));
-            if (ClientMap.visibleToOthers) g.fill(bx + 2, by + 2, bx + 7, by + 7, fade(0xFFE8DFCC));
-            g.text(font, text, bx + 14, by + 1, fade(TEXT), true);
+            int bx = width - 24 - font.width(text), by = height - 13;
+            g.fill(bx, by, bx + 9, by + 9, fadeUi(0xFFE8DFCC));
+            g.fill(bx + 1, by + 1, bx + 8, by + 8, fadeUi(0xFF3a2a1c));
+            if (ClientMap.visibleToOthers) g.fill(bx + 2, by + 2, bx + 7, by + 7, fadeUi(0xFFE8DFCC));
+            g.text(font, text, bx + 14, by + 1, fadeUi(TEXT), true);
         }
 
-        if (nameBox != null) {
-            float x = screenX(pendingX + 0.5), y = screenY(pendingZ + 0.5);
-            iconAt(g, pinTexture(PinType.of(selectedPin)), x, y, 11, 0xFFFFFFFF, 0);
-        }
+        if (nameBox != null && PinType.of(selectedPin) != PinType.NOTE)
+            iconAt(g, pinTexture(PinType.of(selectedPin)), screenX(pendingX + 0.5, pendingZ + 0.5), screenY(pendingX + 0.5, pendingZ + 0.5), 11, 0xFFFFFFFF, 0);
+    }
+
+    /** A compass rose and a scale, in ink, top left. The scale only means something while the map lies flat. */
+    private void drawFurniture(GuiGraphicsExtractor g) {
+        g.blit(GuiPipeline.TEXTURED, Sketches.sketch("compass"), 10, 6, 0, 0, 50, 50, 64, 64, 64, 64, fadeUi(0xFFFFFFFF));
+        float flat = ui * (1 - Math.clamp(eye.relief() * 4, 0f, 1f));
+        if (flat <= 0.02f) return;
+        int blocks = 10;
+        for (int n : new int[] {25, 50, 100, 250, 500, 1000}) if (n / view <= 84) blocks = n;
+        int length = Math.round(blocks / view), x = 12, y = 64;
+        g.fill(x - 2, y - 2, x + length + 2, y + 5, fade(faded(0x90E0CDA8, flat)));
+        g.fill(x, y, x + length, y + 3, fade(faded(INK, flat)));
+        for (int i = 0; i < 4; i += 2) g.fill(x + length * i / 4 + 1, y + 1, x + length * (i + 1) / 4, y + 2, fade(faded(0xFFE0CDA8, flat)));
+        String text = Component.translatable("wayfarer_map.scale", blocks).getString();
+        float before = alpha;
+        alpha *= flat;
+        ink(g, text, x + (Handwriting.knows(text) ? Handwriting.width(text) * 0.22f : font.width(text)) / 2, y + 12, 0.22f, INK);
+        alpha = before;
     }
 
     private void centered(GuiGraphicsExtractor g, Component text, float y) {
-        g.text(font, text, (int) (midX() - font.width(text) / 2f), (int) y, fade(TEXT), true);
+        g.text(font, text, (int) (width / 2f - font.width(text) / 2f), (int) y, fadeUi(TEXT), true);
     }
 
-    private double centerOfPlayerX() {
-        var p = Minecraft.getInstance().player;
-        return p == null ? centerX : p.getX();
-    }
-
-    private double centerOfPlayerZ() {
-        var p = Minecraft.getInstance().player;
-        return p == null ? centerZ : p.getZ();
-    }
-
-    private static Component biomeName(double x, double z) {
+    private static @Nullable Component biomeName(double x, double z) {
         ChunkSummary chunk = ClientMap.chunk((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4);
         if (chunk == null) return null;
         Identifier id = Identifier.tryParse(chunk.biome);
         if (id == null) return null;
         return Component.translatable("biome." + id.getNamespace() + "." + id.getPath());
-    }
-
-    private static void submit(GuiGraphicsExtractor g, MapQuad quad) {
-        ((ol1v3.wayfarermap.mixin.client.GuiGraphicsExtractorAccessor) g).wayfarer_map$renderState().addGuiElement(quad);
     }
 
     public static Identifier icon(String name) {
@@ -326,7 +593,9 @@ public class MapScreen extends Screen {
         return icon("pin_" + type.id);
     }
 
-    private static Identifier landmarkTexture(String icon) {
+    /** The picture for a landmark's icon; null for a structure that is not to be drawn. */
+    static @Nullable Identifier landmarkTexture(String icon, boolean rough) {
+        if (icon.startsWith("structure/")) return Sketches.of(icon.substring("structure/".length()), rough);
         Identifier id = Identifier.tryParse(icon);
         if (id == null) return icon("boss");
         if (id.getNamespace().equals(WayfarerMap.MOD_ID)) return icon(id.getPath());
@@ -335,58 +604,86 @@ public class MapScreen extends Screen {
 
     // ---- input ----
 
+    private boolean overPinType(int i, double mx, double my) {
+        int px = width - 24, y = 34 + i * 20;
+        return mx >= px - 3 && mx < px + 17 && my >= y - 3 && my < y + 17;
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (Dive.running()) return true;
         if (nameBox != null && nameBox.isMouseOver(event.x(), event.y())) return super.mouseClicked(event, doubleClick);
         double mx = event.x(), my = event.y();
-        dragged = false;
+        dragLength = 0;
 
-        PinType[] types = PinType.values();
-        int px = right() - 24, py = top() + 34;
-        for (int i = 0; i < types.length; i++) {
-            int y = py + i * 20;
-            if (mx >= px - 3 && mx < px + 17 && my >= y - 3 && my < y + 17) {
-                selectedPin = i;
-                return true;
-            }
-        }
-
-        if (ClientMap.serverHasMod && ClientMap.sharingAllowed) {
-            Component text = Component.translatable("wayfarer_map.visible");
-            int w = font.width(text);
-            int bx = right() - 10 - w - 14, by = bottom() - 13;
-            if (mx >= bx - 2 && mx < right() - 8 && my >= by - 2 && my < by + 11) {
-                boolean visible = !ClientMap.visibleToOthers;
-                ClientMap.visibleToOthers = visible;
-                ClientMap.send(Msg.build(Msg.C_SET_VISIBLE, out -> out.writeBoolean(visible)));
-                return true;
-            }
-        }
-
-        if (!inPanel(mx, my)) return super.mouseClicked(event, doubleClick);
-        if (nameBox != null) confirmPin();
-        if (event.isRightMouse()) {
-            Pin hit = pinAt(mx, my);
-            if (hit != null && ClientMap.serverHasMod) {
-                ClientMap.send(Msg.build(Msg.C_REMOVE_PIN, out -> out.writeInt(hit.id())));
-                return true;
-            }
-        }
-        if (event.isLeftMouse() && doubleClick && ClientMap.serverHasMod && ClientMap.mappable) {
-            startPin((int) Math.floor(worldX(mx)), (int) Math.floor(worldZ(my)));
+        for (int i = 0; i < PinType.values().length; i++) {
+            if (!overPinType(i, mx, my)) continue;
+            selectedPin = i;
+            dragLength = 100; // not a click on the map
             return true;
+        }
+        if (ClientMap.serverHasMod && ClientMap.sharingAllowed && mx >= width - 26 - font.width(Component.translatable("wayfarer_map.visible")) && my >= height - 15) {
+            boolean visible = !ClientMap.visibleToOthers;
+            ClientMap.visibleToOthers = visible;
+            ClientMap.send(Msg.build(Msg.C_SET_VISIBLE, out -> out.writeBoolean(visible)));
+            dragLength = 100;
+            return true;
+        }
+
+        if (nameBox != null) {
+            confirmPin();
+            dragLength = 100;
+            return true;
+        }
+        if (!ClientMap.serverHasMod || !ClientMap.mappable) return true;
+        Pin hit = pinAt(mx, my);
+        if (event.isRightMouse() && hit != null) {
+            ClientMap.send(Msg.build(Msg.C_REMOVE_PIN, out -> out.writeInt(hit.id())));
+            MapSounds.strike();
+        } else if (event.isLeftMouse() && doubleClick && hit == null) {
+            double[] at = world(mx, my);
+            startPin((int) Math.floor(at[0]), (int) Math.floor(at[1]));
         }
         return true;
     }
 
-    private Pin pinAt(double mx, double my) {
+    /** A click that was no drag: cross a pin off, or ping. */
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (Dive.running()) return true;
+        if (dragLength < 3 && nameBox == null && ClientMap.serverHasMod && ClientMap.mappable) {
+            if (event.isMiddleMouse()) {
+                double[] at = world(event.x(), event.y());
+                ping(at[0], at[1]);
+                return true;
+            }
+            Pin hit = event.isLeftMouse() ? pinAt(event.x(), event.y()) : null;
+            if (hit != null) {
+                ClientMap.send(Msg.build(Msg.C_CROSS_PIN, out -> out.writeInt(hit.id())));
+                MapSounds.strike();
+                return true;
+            }
+        }
+        return super.mouseReleased(event);
+    }
+
+    public static void ping(double x, double z) {
+        ClientMap.send(Msg.build(Msg.C_PING, out -> {
+            out.writeFloat((float) x);
+            out.writeFloat((float) z);
+        }));
+    }
+
+    private @Nullable Pin pinAt(double mx, double my) {
         Pin best = null;
-        double bestD = 8 * 8;
+        double nearest = 8 * 8;
         for (Pin pin : ClientMap.pins) {
-            double dx = screenX(pin.x() + 0.5) - mx, dy = screenY(pin.z() + 0.5) - my;
+            double dx = Math.abs(screenX(pin.x() + 0.5, pin.z() + 0.5) - mx), dy = Math.abs(screenY(pin.x() + 0.5, pin.z() + 0.5) - my);
+            if (PinType.of(pin.type()) == PinType.NOTE)
+                dx = Math.max(0, dx - (Handwriting.knows(pin.label()) ? Handwriting.width(pin.label()) * noteScale() : font.width(pin.label())) / 2);
             double d = dx * dx + dy * dy;
-            if (d < bestD) {
-                bestD = d;
+            if (d < nearest) {
+                nearest = d;
                 best = pin;
             }
         }
@@ -396,10 +693,12 @@ public class MapScreen extends Screen {
     private void startPin(int x, int z) {
         pendingX = x;
         pendingZ = z;
-        int bx = Math.round(screenX(x + 0.5)) - 50, by = Math.round(screenY(z + 0.5)) + 9;
-        nameBox = new EditBox(font, bx, by, 100, 14, Component.translatable("wayfarer_map.pin_name"));
+        boolean note = PinType.of(selectedPin) == PinType.NOTE;
+        Component hint = Component.translatable(note ? "wayfarer_map.note" : "wayfarer_map.pin_name");
+        int bx = Math.round(screenX(x + 0.5, z + 0.5)) - 50, by = Math.round(screenY(x + 0.5, z + 0.5)) + (note ? -7 : 9);
+        nameBox = new EditBox(font, Math.clamp(bx, 4, width - 104), Math.clamp(by, 4, height - 18), 100, 14, hint);
         nameBox.setMaxLength(40);
-        nameBox.setHint(Component.translatable("wayfarer_map.pin_name"));
+        nameBox.setHint(hint);
         addRenderableWidget(nameBox);
         setFocused(nameBox);
     }
@@ -408,13 +707,15 @@ public class MapScreen extends Screen {
         if (nameBox == null) return;
         String label = nameBox.getValue().trim();
         int x = pendingX, z = pendingZ, type = selectedPin;
+        cancelPin();
+        if (label.isEmpty() && PinType.of(type) == PinType.NOTE) return;
         ClientMap.send(Msg.build(Msg.C_ADD_PIN, out -> {
             out.writeInt(x);
             out.writeInt(z);
             out.writeByte(type);
             out.writeUTF(label);
         }));
-        cancelPin();
+        MapSounds.quill();
     }
 
     private void cancelPin() {
@@ -424,38 +725,47 @@ public class MapScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (Dive.running()) return true;
         if (nameBox != null && nameBox.isFocused() && nameBox.isMouseOver(event.x(), event.y())) return super.mouseDragged(event, dx, dy);
-        if (event.isLeftMouse() || event.isMiddleMouse()) {
-            stopOpening();
-            centerX -= dx * zoom;
-            centerZ -= dy * zoom;
-            dragged = true;
-            return true;
-        }
-        return super.mouseDragged(event, dx, dy);
+        if (!event.isLeftMouse() && !event.isMiddleMouse()) return super.mouseDragged(event, dx, dy);
+        dragLength += Math.abs(dx) + Math.abs(dy);
+        if (dragLength < 3) return true;
+        arrive();
+        zoom = view;
+        // the ground follows the hand, also where it lies tilted
+        MapView v = eye();
+        float h = v.rise(0);
+        double z0 = v.worldZ(event.y() - dy, h), z1 = v.worldZ(event.y(), h);
+        centerX -= v.worldX(event.x(), z1, h) - v.worldX(event.x() - dx, z0, h);
+        centerZ -= z1 - z0;
+        eye = look();
+        return true;
     }
 
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
-        if (scrollY == 0) return false;
-        stopOpening();
-        double wx = worldX(mx), wz = worldZ(my);
+        if (scrollY == 0 || Dive.running()) return false;
+        opening = false;
+        if (scrollY > 0 && zoom <= MIN_ZOOM) {
+            // as close as paper gets: on into the world, if that is where you are looking
+            if (view <= MIN_ZOOM * 1.15f && Dive.possible() && onScreen(screenX(playerX(), playerZ()), screenY(playerX(), playerZ()), width * 0.25)) goDown();
+            return true;
+        }
+        cancelPin();
         zoom = Math.clamp(zoom * (float) Math.pow(0.82, scrollY), MIN_ZOOM, MAX_ZOOM);
-        view = zoom;
-        // keep the spot under the cursor where it is
-        centerX = wx - (mx - midX()) * zoom;
-        centerZ = wz - (my - midY()) * zoom;
+        anchorX = mx;
+        anchorY = my;
         return true;
     }
 
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (nameBox != null) {
-            if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN || event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER) {
+            if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
                 confirmPin();
                 return true;
             }
-            if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) {
+            if (event.key() == InputConstants.KEY_ESCAPE) {
                 cancelPin();
                 return true;
             }
@@ -465,9 +775,14 @@ public class MapScreen extends Screen {
             onClose();
             return true;
         }
-        if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_SPACE) {
-            centerX = centerOfPlayerX();
-            centerZ = centerOfPlayerZ();
+        if (Dive.running()) return super.keyPressed(event);
+        if (event.key() == InputConstants.KEY_SPACE) {
+            centerX = playerX();
+            centerZ = playerZ();
+            return true;
+        }
+        if (event.key() == InputConstants.KEY_P) {
+            MapExport.start();
             return true;
         }
         return super.keyPressed(event);
@@ -475,10 +790,10 @@ public class MapScreen extends Screen {
 
     /** For the playtest: looks at a spot at a zoom. */
     public void lookAt(double x, double z, float zoom) {
+        arrive();
         this.centerX = x;
         this.centerZ = z;
-        this.zoom = Math.clamp(zoom, MIN_ZOOM, MAX_ZOOM);
-        stopOpening();
+        this.zoom = view = Math.clamp(zoom, MIN_ZOOM, MAX_ZOOM);
     }
 
     public static List<String> debugState() {

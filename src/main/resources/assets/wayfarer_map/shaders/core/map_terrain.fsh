@@ -3,10 +3,8 @@
 
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:globals.glsl>
+#include <wayfarer_map:map_mood.glsl>
 
-// Sampler0: the painted region (rgb; alpha = amount of water)
-// Sampler1: how explored each spot is (r), blurred
-// Sampler2: the tiling noise (r, g soft clouds, b ridges, a grain)
 uniform sampler2D Sampler0;
 uniform sampler2D Sampler1;
 uniform sampler2D Sampler2;
@@ -15,25 +13,100 @@ layout(location = 0) in vec2 worldUv;
 layout(location = 1) in vec2 corner;
 layout(location = 2) in vec2 regionIndex;
 layout(location = 3) in vec4 vertexColor;
+layout(location = 4) in vec2 across;
+layout(location = 5) in vec2 kind;
+layout(location = 6) in vec4 mood;
 
 layout(location = 0) out vec4 fragColor;
 
+// Sampler0: the painted region (rgb; alpha = amount of water)
+// Sampler1: how explored each spot is (r, blurred), pencil lines (g) and hatching (b)
+// Sampler2: the tiling noise (r, g soft clouds, b ridges, a grain)
 // GameTime runs 0..1 over 20 minutes. Every motion below moves a whole number of noise tiles per cycle, so it never
 // jumps when the cycle wraps.
+
+// A tree standing on the land, in the painting's own colours: x -1..1, y -1 (top) to 1 (foot).
+vec4 tree(vec2 p, int shape, float seed, vec3 leaf) {
+    float n = texture(Sampler2, p * 0.16 + seed * 0.137).g - 0.5;
+    float px = max(fwidth(p.x), fwidth(p.y));
+    float d;
+    float light;
+    float trunkTop;
+    if (shape == 2) {
+        // conifer: three skirts of branches
+        float y = p.y * 0.5 + 0.5;
+        float skirt = fract(y * 3.3);
+        float wide = y * 0.72 + skirt * 0.24 * (0.4 + y);
+        d = abs(p.x) - wide - n * 0.22;
+        d = max(d, p.y - 0.72);
+        d = max(d, -0.98 - p.y);
+        light = 0.5 - p.x * 0.55 - skirt * 0.35;
+        trunkTop = 0.6;
+    } else if (shape == 3) {
+        // a flat crown on a bare trunk
+        vec2 q = vec2(p.x, (p.y + 0.55) * 2.3);
+        d = length(q) - 0.88 - n * 0.35;
+        light = 0.45 - p.x * 0.3 - q.y * 0.5;
+        trunkTop = -0.4;
+    } else {
+        // round: three lobes
+        d = length((p - vec2(0.0, -0.36)) * vec2(1.0, 0.95)) - 0.60;
+        d = min(d, length(p - vec2(-0.42, 0.06)) - 0.46);
+        d = min(d, length(p - vec2(0.42, 0.08)) - 0.46);
+        d -= n * 0.26;
+        light = 0.5 - p.x * 0.45 - (p.y + 0.15) * 0.55;
+        trunkTop = 0.3;
+    }
+    light += n * 0.5;
+    float crown = 1.0 - smoothstep(-px, px, d);
+    vec3 color = leaf * mix(0.62, 1.38, smoothstep(0.1, 0.95, light));
+    // the brush leaves a dark edge
+    color *= mix(0.62, 1.0, smoothstep(0.0, 0.16, -d));
+    float trunk = (1.0 - smoothstep(0.07, 0.07 + px, abs(p.x))) * step(trunkTop, p.y);
+    vec3 bark = vec3(0.25, 0.18, 0.12);
+    float shade = (1.0 - smoothstep(0.3, 0.85, length((p - vec2(0.14, 0.93)) * vec2(1.0, 6.0)))) * 0.38;
+    float solid = max(crown, trunk);
+    vec3 rgb = mix(bark, color, crown);
+    float a = solid + shade * (1.0 - solid);
+    return vec4(mix(vec3(0.10, 0.09, 0.07), rgb, solid / max(a, 0.001)), a);
+}
+
+// Pencil marks for land only seen from afar. mask g: lines, b: hatching.
+float pencil(vec2 w, vec4 mask) {
+    float grain = texture(Sampler2, w / 34.0).a;
+    float lines = smoothstep(0.25, 0.8, mask.g);
+    float wobble = texture(Sampler2, w / 70.0).r * 9.0;
+    float stripe = smoothstep(0.35, 0.8, sin((w.x * 0.8 - w.y + wobble) * 0.62) * 0.5 + 0.5);
+    return max(lines * 0.8, stripe * smoothstep(0.18, 0.7, mask.b) * 0.6) * (0.45 + grain * 0.75);
+}
+
 void main() {
     vec2 local = worldUv - floor(regionIndex + 0.5);
     vec2 w = worldUv * 256.0;
     float t = GameTime;
 
-    vec4 paint = texture(Sampler0, local);
-    float explored = texture(Sampler1, local).r;
+    int shape = int(kind.x + 0.5);
+    float risen = shape == 0 ? vertexColor.b : 1.0;
+    vec2 screen = gl_FragCoord.xy / ScreenSize;
+    vec4 mask = texture(Sampler1, local);
+    float explored = mask.r;
+    vec4 paint;
+    float cover = 1.0;
+    if (shape == 0) {
+        paint = texture(Sampler0, local);
+    } else {
+        vec4 drawn = tree(across, shape, kind.y, vertexColor.rgb);
+        paint = vec4(drawn.rgb, 0.0);
+        cover = drawn.a;
+    }
 
     // ---- fog of war: a soft, slowly breathing edge ----
     float wobble = texture(Sampler2, w / 340.0 + vec2(t * 2.0, t * 1.0)).r - 0.5;
     wobble += (texture(Sampler2, w / 120.0 - vec2(t * 3.0, -t * 2.0)).g - 0.5) * 0.6;
     float edge = explored + wobble * 0.42;
     float reveal = smoothstep(0.40, 0.58, edge);
-    if (reveal <= 0.003) {
+    float drawing = shape == 0 && mask.g + mask.b > 0.01 ? pencil(w, mask) * (1.0 - reveal) : 0.0;
+    if (max(reveal * cover, drawing) <= 0.003) {
         discard;
     }
     // a faint darker rim before the parchment
@@ -58,13 +131,17 @@ void main() {
     vec2 cw = w * vec2(1.0, 2.2);
     float c1 = texture(Sampler2, cw / 1500.0 + wind).r;
     float c2 = texture(Sampler2, cw / 380.0 + wind * 3.0 + vec2(0.31, 0.17)).g;
-    float cloud = smoothstep(0.62, 0.86, c1) * smoothstep(0.35, 0.8, c2);
+    // rain brings more of them, and darker ones
+    float low = 0.62 - 0.20 * mood.y - 0.10 * mood.w;
+    float cloud = smoothstep(low, low + 0.24, c1) * smoothstep(0.35 - 0.2 * mood.y, 0.8, c2);
     vec2 sw = (w + vec2(-30.0, -40.0)) * vec2(1.0, 2.2);
     float s1 = texture(Sampler2, sw / 1500.0 + wind).r;
     float s2 = texture(Sampler2, sw / 380.0 + wind * 3.0 + vec2(0.31, 0.17)).g;
-    float shadow = smoothstep(0.62, 0.86, s1) * smoothstep(0.35, 0.8, s2);
-    color *= 1.0 - shadow * 0.12;
-    color = mix(color, vec3(0.94, 0.93, 0.89), cloud * 0.42);
+    float shadow = smoothstep(low, low + 0.24, s1) * smoothstep(0.35 - 0.2 * mood.y, 0.8, s2);
+    // close to the risen land you are under the clouds: their shadows stay, they themselves thin out
+    color *= 1.0 - shadow * (0.12 + 0.14 * risen);
+    vec3 cloudColor = mix(vec3(0.94, 0.93, 0.89), vec3(0.60, 0.61, 0.62), mood.y * 0.55 + mood.w * 0.3);
+    color = mix(color, cloudColor, cloud * (0.42 + 0.16 * mood.y) * (1.0 - 0.75 * risen));
 
     // painted on paper: the paper's grain shows through
     float grain = texture(Sampler2, w / 96.0).a;
@@ -72,5 +149,11 @@ void main() {
 
     color = mix(color, vec3(0.36, 0.27, 0.18), rim * 0.55);
 
-    fragColor = vec4(color, reveal * vertexColor.a) * ColorModulator;
+    // far land fades into the paper
+    color = mix(color, vec3(0.80, 0.72, 0.58), smoothstep(0.72, 1.05, screen.y) * 0.55 * risen);
+
+    float alpha = max(reveal * cover, drawing);
+    color = mix(vec3(0.27, 0.23, 0.20), color, clamp(reveal * cover / max(alpha, 0.001), 0.0, 1.0));
+    color = moodLight(color, mood, screen, t);
+    fragColor = vec4(color, alpha * vertexColor.a) * ColorModulator;
 }
