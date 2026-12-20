@@ -28,7 +28,7 @@ vec2 flake(vec2 id, float seed) {
 
 // Small moving things drawn by the shader alone. kind.x: 1 ripple (kind.y its age, 0..1000), 2 a fire's glow, 3 smoke
 // rising, 4 a bird (kind.y its wing beat, 0..1000), 5 ash
-// coming down over the whole sheet.
+// coming down over the whole sheet, 6 a line of ink (across.x from side to side, kind.y how wet), 7 a wash of colour.
 void main() {
     vec2 p = across;
     int what = int(kind.x + 0.5);
@@ -75,6 +75,19 @@ void main() {
                 color = glowing ? vec3(1.0, 0.52, 0.18) : vec3(0.74, 0.68, 0.63);
             }
         }
+    } else if (what == 6) {
+        float d = abs(p.x);
+        float soft = max(fwidth(p.x), 0.02) * 1.3;
+        a = 1.0 - smoothstep(1.0 - soft, 1.0, d);
+        // ink gathers along the edges of a line and thins where the paper is rough
+        vec2 w = worldUv * 256.0;
+        float rough = texture(Sampler2, w / 40.0).a, pool = texture(Sampler2, w / 64.0).g;
+        a *= mix(0.80 + 0.14 * pool + 0.12 * rough, 1.0, age);
+        color *= mix(mix(1.28, 0.82, smoothstep(0.25, 0.95, d)) * (0.88 + 0.28 * pool), 0.62, age);
+    } else if (what == 7) {
+        vec2 w = worldUv * 256.0;
+        float pool = texture(Sampler2, w / 210.0).r * 0.6 + texture(Sampler2, w / 70.0).g * 0.4;
+        a = (0.55 + 0.65 * smoothstep(0.3, 0.75, pool)) * (0.35 * p.x + 0.65 * p.x * p.x * p.x);
     } else {
         float lift = sin(age * 6.2831853) * 0.5 + 0.15;
         float x = abs(p.x);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Draw on the map in ink (D, or the pen on the right): the line follows your hand smoothly, thins when you are quick and ends in a point. Right-click a line to rub it out, Ctrl+Z takes back the last one.
+- If Xaero's Minimap or JourneyMap left waypoints for the same world, the list of places offers to add them as pins.
+- Options for pack makers and servers in config/wayfarer_map.properties, all off by default: an item needed to open the map, no dive, no coordinates, no structures, no rumours, no drawing, no importing of waypoints.
+- Other mods can show areas such as claims on the map, and draw on it themselves.
+
 ## 0.6.0
 
 - The Nether can be mapped, in three layers: the lava shores, the middle caverns and the land under the roof. The map shows the one you are in, with what lies further down in the haze below it; click the three bars on the left to look at another.

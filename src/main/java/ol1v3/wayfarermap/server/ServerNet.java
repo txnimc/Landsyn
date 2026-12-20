@@ -3,6 +3,7 @@ package ol1v3.wayfarermap.server;
 import java.io.DataInputStream;
 import net.minecraft.server.level.ServerPlayer;
 import ol1v3.wayfarermap.WayfarerMap;
+import ol1v3.wayfarermap.data.Stroke;
 import ol1v3.wayfarermap.net.MapPayload;
 import ol1v3.wayfarermap.net.Msg;
 
@@ -22,6 +23,8 @@ public final class ServerNet {
                 case Msg.C_CROSS_PIN -> ServerMaps.onCrossPin(player, in.readInt());
                 case Msg.C_EDIT_PIN -> ServerMaps.onEditPin(player, in.readInt(), in.readInt(), in.readInt(), in.readUTF());
                 case Msg.C_TRACK_PIN -> ServerMaps.onTrackPin(player, in.readInt());
+                case Msg.C_DRAW -> ServerMaps.onDraw(player, Stroke.read(in));
+                case Msg.C_ERASE -> ServerMaps.onErase(player, in.readInt());
                 case Msg.C_PING -> ServerMaps.onPing(player, in.readFloat(), in.readFloat());
                 default -> WayfarerMap.LOG.debug("Unknown map message {} from {}", payload.kind(), player.getName().getString());
             }

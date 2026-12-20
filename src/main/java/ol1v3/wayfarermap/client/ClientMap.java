@@ -8,12 +8,15 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+import ol1v3.wayfarermap.MapConfig;
 import ol1v3.wayfarermap.WayfarerMap;
+import ol1v3.wayfarermap.api.MapRegion;
 import ol1v3.wayfarermap.client.render.RegionCache;
 import ol1v3.wayfarermap.data.ChunkKey;
 import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.Pin;
+import ol1v3.wayfarermap.data.Stroke;
 import ol1v3.wayfarermap.net.MapPayload;
 import ol1v3.wayfarermap.net.Msg;
 import ol1v3.wayfarermap.server.Layers;
@@ -30,6 +33,9 @@ public final class ClientMap {
 
     public static boolean serverHasMod;
     public static boolean sharingAllowed = true;
+    private static MapConfig.Rules serverRules = MapConfig.Rules.NONE;
+    /** Areas other mods on the server show. */
+    public static final List<MapRegion> REGIONS = new ArrayList<>();
     public static String dimension = "";
     public static boolean mappable = true;
     public static int minY = -64;
@@ -39,6 +45,10 @@ public final class ClientMap {
     public static List<Pin> pins = List.of();
     /** The pin on the locator bar, 0 for none. */
     public static int tracked;
+    /** Lines in ink; those with the number 0 are on their way to whoever keeps the map. */
+    public static final List<Stroke> INK = new ArrayList<>();
+    /** When lines that were just drawn were put down, by their points: they dry. */
+    public static final java.util.Map<float[], Long> WET = new java.util.IdentityHashMap<>();
     public static List<Landmark> landmarks = List.of();
     public static List<OtherPlayer> players = List.of();
     /** Land only seen from afar (bit 31 marks an entry, the rest is the server's Glimpses.pack). */
@@ -58,6 +68,11 @@ public final class ClientMap {
     /** Whether there is a map to look at: the server's, or the client's own where the server has none. */
     public static boolean ready() {
         return serverHasMod || LocalMap.running();
+    }
+
+    /** What the pack or the server allows. */
+    public static MapConfig.Rules rules() {
+        return serverHasMod ? serverRules : MapConfig.rules;
     }
 
     private ClientMap() {
@@ -121,12 +136,27 @@ public final class ClientMap {
         grave = mooring = null;
         PINGS.clear();
         pins = List.of();
+        INK.clear();
+        REGIONS.clear();
+        WET.clear();
         tracked = 0;
         TrackedPin.clear();
         landmarks = List.of();
         players = List.of();
         homeX = homeZ = null;
         RegionCache.clear();
+    }
+
+    /** Puts a line on the map, here at once and then wherever it is kept. */
+    public static void draw(Stroke line) {
+        INK.add(line);
+        WET.put(line.points(), System.nanoTime());
+        send(Msg.build(Msg.C_DRAW, line::write));
+    }
+
+    public static void erase(Stroke line) {
+        if (line.id() == 0 || !INK.remove(line)) return;
+        send(Msg.build(Msg.C_ERASE, out -> out.writeInt(line.id())));
     }
 
     public static void sendHello() {
@@ -152,6 +182,7 @@ public final class ClientMap {
                 case Msg.S_HELLO -> {
                     in.readInt();
                     sharingAllowed = in.readBoolean();
+                    serverRules = new MapConfig.Rules(in.readUTF(), in.readBoolean(), in.readBoolean(), in.readBoolean(), in.readBoolean());
                     LocalMap.stop();
                     serverHasMod = true;
                 }
@@ -160,6 +191,7 @@ public final class ClientMap {
                     mappable = in.readBoolean();
                     minY = in.readInt();
                     clearSheets();
+                    REGIONS.clear();
                     GLIMPSES.clear();
                     OUTSKIRTS.clear();
                     PINGS.clear();
@@ -190,6 +222,24 @@ public final class ClientMap {
                     for (int i = 0; i < count; i++) list.add(Pin.read(in));
                     pins = list;
                     tracked = in.readInt();
+                }
+                case Msg.S_INK -> {
+                    boolean all = in.readBoolean();
+                    if (all) INK.clear();
+                    int count = in.readInt();
+                    Stroke waiting = all ? null : INK.stream().filter(line -> line.id() == 0).findFirst().orElse(null);
+                    for (int i = 0; i < count; i++) {
+                        Stroke line = Stroke.read(in);
+                        // the answer to one drawn here: the same points
+                        if (waiting != null && count == 1) INK.set(INK.indexOf(waiting), new Stroke(line.id(), waiting.points()));
+                        else INK.add(line);
+                    }
+                    if (count == 0 && waiting != null) INK.remove(waiting);
+                }
+                case Msg.S_REGIONS -> {
+                    if (in.readBoolean()) REGIONS.clear();
+                    int count = in.readInt();
+                    for (int i = 0; i < count; i++) REGIONS.add(MapRegion.read(in));
                 }
                 case Msg.S_MARKERS -> {
                     if (in.readBoolean()) {

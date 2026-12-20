@@ -19,6 +19,8 @@ import org.joml.Matrix3x2fc;
 public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRectangle scissorArea, ScreenRectangle bounds,
                       Content content) implements GuiElementRenderState {
     public static final int LAND = 0, ROUND_TREE = 1, CONIFER = 2, FLAT_TREE = 3;
+    /** Kinds of {@code map_marks.fsh}. */
+    public static final int INK = 6, WASH = 7;
 
     /** The risen land is drawn in bands, the furthest first, each band's trees after its land in every region beside it. */
     public static final int BANDS = 8;
@@ -32,7 +34,7 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
         content.build(consumer);
     }
 
-    private static void vertex(VertexConsumer out, Matrix3x2fc pose, float x, float y, float u, float v, int r, int g, int b, int a,
+    static void vertex(VertexConsumer out, Matrix3x2fc pose, float x, float y, float u, float v, int r, int g, int b, int a,
                                float nx, float ny, int kind, int extra, Mood mood) {
         out.addVertexWith2DPose(pose, x, y).setColor(r, g, b, a).setUv(u, v).setUv1(kind, extra).setUv2(mood.packedA(), mood.packedB()).setNormal(nx, ny, 0);
     }

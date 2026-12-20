@@ -92,6 +92,151 @@ public final class Checks implements CheckSet {
         ol1v3.comparator.api.Checks.registerWithArgument("own_layer", arg -> ol1v3.comparator.api.Checks.result(
             ClientMap.ownLayer() == Integer.parseInt(arg.trim()) && ClientMap.layer() == ClientMap.ownLayer(), "in layer " + ClientMap.ownLayer() + ", shown " + ClientMap.layer()));
 
+        // java ink_draw: a few lines with the pen, slow, quick and in a round, and a drop
+        ol1v3.comparator.api.Checks.register("ink_draw", () -> {
+            if (!(Minecraft.getInstance().gui.screen() instanceof MapScreen map)) return ol1v3.comparator.api.Checks.result(false, "no map open");
+            int w = map.width, h = map.height;
+            double[] wave = new double[120], ring = new double[160], curl = new double[240];
+            for (int i = 0; i < 60; i++) {
+                wave[i * 2] = w * 0.12 + i * w * 0.006;
+                wave[i * 2 + 1] = h * 0.3 + Math.sin(i * 0.21) * 26 + (i % 2) * 1.6;
+            }
+            for (int i = 0; i < 80; i++) {
+                ring[i * 2] = w * 0.66 + Math.cos(i * 0.082 - 1) * (46 + i * 0.05);
+                ring[i * 2 + 1] = h * 0.34 + Math.sin(i * 0.082 - 1) * (34 + i * 0.05);
+            }
+            for (int i = 0; i < 120; i++) {
+                curl[i * 2] = w * 0.2 + i * w * 0.0042 + Math.cos(i * 0.26) * 17;
+                curl[i * 2 + 1] = h * 0.72 + Math.sin(i * 0.26) * 17;
+            }
+            map.debugDraw(wave, 160);
+            map.debugDraw(ring, 420);
+            map.debugDraw(curl, 700);
+            map.debugDraw(new double[] {w * 0.80, h * 0.80, w * 0.64, h * 0.52}, 500);
+            map.debugDraw(new double[] {w * 0.655, h * 0.60, w * 0.64, h * 0.52, w * 0.68, h * 0.55}, 260);
+            map.debugDraw(new double[] {w * 0.82, h * 0.84, w * 0.82, h * 0.84}, 100);
+            return ol1v3.comparator.api.Checks.result(true, ClientMap.INK.size() + " lines");
+        });
+        // java ink <n>: so many lines on this map, all of them kept (they have their numbers)
+        ol1v3.comparator.api.Checks.registerWithArgument("ink", arg -> ol1v3.comparator.api.Checks.result(
+            ClientMap.INK.size() == Integer.parseInt(arg.trim()) && ClientMap.INK.stream().allMatch(l -> l.id() != 0), ClientMap.INK.size() + " lines"));
+        // java ink_mouse: D, then a line with the mouse itself (it is done a moment later)
+        ol1v3.comparator.api.Checks.register("ink_mouse", () -> {
+            if (!(Minecraft.getInstance().gui.screen() instanceof MapScreen map)) return ol1v3.comparator.api.Checks.result(false, "no map open");
+            map.keyPressed(new net.minecraft.client.input.KeyEvent(com.mojang.blaze3d.platform.InputConstants.KEY_D, 0, 0, false));
+            var left = new net.minecraft.client.input.MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, 0);
+            map.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(200, 200, left), false);
+            map.mouseDragged(new net.minecraft.client.input.MouseButtonEvent(330, 150, left), 130, -50);
+            map.mouseReleased(new net.minecraft.client.input.MouseButtonEvent(330, 150, left));
+            return ol1v3.comparator.api.Checks.result(true, "drawn");
+        });
+        ol1v3.comparator.api.Checks.register("ink_undo", () -> {
+            if (!(Minecraft.getInstance().gui.screen() instanceof MapScreen map)) return ol1v3.comparator.api.Checks.result(false, "no map open");
+            map.keyPressed(new net.minecraft.client.input.KeyEvent(com.mojang.blaze3d.platform.InputConstants.KEY_Z, 0, com.mojang.blaze3d.platform.InputConstants.MOD_CONTROL, false));
+            return ol1v3.comparator.api.Checks.result(true, ClientMap.INK.size() + " lines");
+        });
+        ol1v3.comparator.api.Checks.register("ink_none", () -> {
+            for (var line : java.util.List.copyOf(ClientMap.INK)) ClientMap.erase(line);
+            return ol1v3.comparator.api.Checks.result(ClientMap.INK.isEmpty(), "rubbed out");
+        });
+        ol1v3.comparator.api.Checks.register("ink_rub", () -> {
+            if (ClientMap.INK.isEmpty()) return ol1v3.comparator.api.Checks.result(false, "no ink");
+            ClientMap.erase(ClientMap.INK.get(ClientMap.INK.size() - 1));
+            return ol1v3.comparator.api.Checks.result(true, ClientMap.INK.size() + " lines left");
+        });
+
+        // java other_maps: waypoints as Xaero's and JourneyMap write them, read, taken over as pins, and not offered twice
+        ol1v3.comparator.api.Checks.register("other_maps", () -> {
+            Minecraft mc = Minecraft.getInstance();
+            var game = mc.gameDirectory.toPath();
+            String world = mc.getSingleplayerServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
+            var xaero = game.resolve("xaero/minimap").resolve(world).resolve("dim%0");
+            var journey = game.resolve("journeymap/data/sp").resolve(world).resolve("waypoints");
+            java.util.List<java.nio.file.Path> made = java.util.List.of(xaero.resolve("mw$default_1.txt"), journey.resolve("WaypointData.dat"), journey.resolve("Old_1.json"));
+            try {
+                for (var pin : ClientMap.pins)
+                    if (java.util.List.of(-40, 61, 120, -5).contains(pin.x()) && java.util.List.of(33, -75, 44, -90).contains(pin.z()))
+                        ClientMap.send(ol1v3.wayfarermap.net.Msg.build(ol1v3.wayfarermap.net.Msg.C_REMOVE_PIN, out -> out.writeInt(pin.id())));
+                ClientMap.pins = java.util.List.of();
+                java.nio.file.Files.createDirectories(xaero);
+                java.nio.file.Files.createDirectories(journey);
+                java.nio.file.Files.writeString(made.get(0), """
+                    #
+                    #waypoint:name:initials:x:y:z:color:disabled:type:set:rotate_on_tp:tp_yaw:visibility_type:destination
+                    #
+                    waypoint:Home§§ the old one:H:-40:70:33:3:false:0:gui.xaero_default:false:0:0:false
+                    waypoint:Deep Cave:D:61:12:-75:3:false:0:gui.xaero_default:false:0:0:false
+                    waypoint:gui.xaero_deathpoint:D:-84:54:-45:0:false:1:gui.xaero_default:false:0:1:true
+                    """);
+                var all = new net.minecraft.nbt.CompoundTag();
+                var points = new net.minecraft.nbt.CompoundTag();
+                for (String where : new String[] {"minecraft:overworld", "minecraft:the_nether"}) {
+                    var w = new net.minecraft.nbt.CompoundTag();
+                    var pos = new net.minecraft.nbt.CompoundTag();
+                    pos.putInt("x", 120);
+                    pos.putInt("z", 44);
+                    pos.putString("dimension", where);
+                    w.put("pos", pos);
+                    w.putString("name", "Farm in " + where);
+                    w.putString("groupId", "journeymap_default");
+                    points.put(where, w);
+                }
+                all.put("waypoints", points);
+                try (var out = new java.io.DataOutputStream(java.nio.file.Files.newOutputStream(made.get(1)))) {
+                    net.minecraft.nbt.NbtIo.write(all, out);
+                }
+                java.nio.file.Files.writeString(made.get(2), "{\"name\":\"Tower\",\"x\":-5,\"y\":63,\"z\":-90,\"type\":\"Normal\",\"dimensions\":[\"minecraft:overworld\"]}");
+                var found = ol1v3.wayfarermap.client.OtherMaps.find();
+                boolean names = found.stream().map(w -> w.name()).toList().containsAll(java.util.List.of("Home: the old one", "Deep Cave", "Farm in minecraft:overworld", "Tower"));
+                return ol1v3.comparator.api.Checks.result(names && found.size() == 4, "found " + found);
+            } catch (Exception e) {
+                return ol1v3.comparator.api.Checks.result(false, e.toString());
+            }
+        });
+        ol1v3.comparator.api.Checks.register("other_maps_take", () -> ol1v3.comparator.api.Checks.result(ol1v3.wayfarermap.client.OtherMaps.take() == 4, "taken"));
+        ol1v3.comparator.api.Checks.register("other_maps_taken", () -> {
+            boolean pins = ClientMap.pins.stream().anyMatch(p -> p.label().equals("Deep Cave") && p.x() == 61 && p.z() == -75);
+            int left = ol1v3.wayfarermap.client.OtherMaps.find().size();
+            try {
+                Minecraft mc = Minecraft.getInstance();
+                String world = mc.getSingleplayerServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
+                var game = mc.gameDirectory.toPath();
+                java.nio.file.Files.deleteIfExists(game.resolve("xaero/minimap").resolve(world).resolve("dim%0/mw$default_1.txt"));
+                java.nio.file.Files.deleteIfExists(game.resolve("journeymap/data/sp").resolve(world).resolve("waypoints/WaypointData.dat"));
+                java.nio.file.Files.deleteIfExists(game.resolve("journeymap/data/sp").resolve(world).resolve("waypoints/Old_1.json"));
+            } catch (Exception e) {
+                return ol1v3.comparator.api.Checks.result(false, e.toString());
+            }
+            return ol1v3.comparator.api.Checks.result(pins && left == 0, "pins there: " + pins + ", still offered: " + left);
+        });
+
+        // java regions_on: claims and a territory through the API, and a client's overlay
+        ol1v3.comparator.api.Checks.register("regions_on", () -> {
+            java.util.List<net.minecraft.world.level.ChunkPos> claim = new java.util.ArrayList<>(), lake = new java.util.ArrayList<>();
+            for (int z = -9; z < 4; z++) for (int x = 3; x < 16; x++) if (Math.hypot(x - 9, z + 3) < 6.4 && !(x > 8 && x < 11 && z > -5 && z < -2)) claim.add(new net.minecraft.world.level.ChunkPos(x, z));
+            for (int z = 4; z < 7; z++) for (int x = -9; x < -3; x++) lake.add(new net.minecraft.world.level.ChunkPos(x, z));
+            var regions = java.util.List.of(
+                ol1v3.wayfarermap.api.MapRegion.chunks("test:claim", "Olive Reach", 0xB03A2E, claim),
+                ol1v3.wayfarermap.api.MapRegion.chunks("test:lake", "The Fishers", 0x2E6FA0, lake),
+                ol1v3.wayfarermap.api.MapRegion.outline("test:land", "Northmark", 0x7A5BA6, -260, -40, -60, -60, -30, -210, -190, -260));
+            ol1v3.wayfarermap.api.WayfarerMapApi.addRegions((player, level) -> level.dimension() == net.minecraft.world.level.Level.OVERWORLD ? regions : java.util.List.of());
+            ol1v3.wayfarermap.api.client.WayfarerMapClientApi.addOverlay(map -> map.line(0x2F6B3A, 3, -120, 120, -40, 60, 30, 90, 90, 60));
+            return ol1v3.comparator.api.Checks.result(true, "regions offered");
+        });
+        ol1v3.comparator.api.Checks.registerWithArgument("regions", arg -> ol1v3.comparator.api.Checks.result(
+            ClientMap.REGIONS.size() == Integer.parseInt(arg.trim()), ClientMap.REGIONS.size() + " regions, outlines " + ClientMap.REGIONS.stream().map(r -> r.outlines().size()).toList()));
+
+        // java strict yes|no: everything a pack can ask for; java carries yes|no: whether the map may be opened
+        ol1v3.comparator.api.Checks.registerWithArgument("strict", arg -> {
+            ol1v3.wayfarermap.MapConfig.rules = arg.trim().equals("yes") ? new ol1v3.wayfarermap.MapConfig.Rules("#minecraft:compasses", false, false, false, false) : ol1v3.wayfarermap.MapConfig.Rules.NONE;
+            ClientMap.sendHello();
+            return ol1v3.comparator.api.Checks.result(true, "rules " + ol1v3.wayfarermap.MapConfig.rules);
+        });
+        ol1v3.comparator.api.Checks.registerWithArgument("carries", arg -> {
+            boolean may = ol1v3.wayfarermap.client.MapKey.carriesMap(Minecraft.getInstance().player);
+            return ol1v3.comparator.api.Checks.result(may == arg.trim().equals("yes"), "may open: " + may + ", " + ClientMap.rules() + ", dive possible: " + Dive.possible());
+        });
+
         ol1v3.comparator.api.Checks.register("close_map", () -> {
             boolean open = Minecraft.getInstance().gui.screen() instanceof MapScreen;
             if (open) Minecraft.getInstance().gui.screen().onClose();

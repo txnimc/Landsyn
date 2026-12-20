@@ -24,6 +24,7 @@ import ol1v3.wayfarermap.data.ChunkKey;
 import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.Pin;
 import ol1v3.wayfarermap.data.PinType;
+import ol1v3.wayfarermap.data.Stroke;
 
 /** Saves everything explored in this dimension as one picture in the screenshots folder, painted on its own thread. */
 public final class MapExport {
@@ -71,6 +72,7 @@ public final class MapExport {
         List<RegionPainter.Snapshot> snapshots = new ArrayList<>(keys.size());
         for (long key : keys) snapshots.add(RegionCache.snapshot(ChunkKey.x(key), ChunkKey.z(key)));
         List<Stamp> stamps = stamps();
+        List<Stroke> lines = List.copyOf(ClientMap.INK);
         int edge = 6; // chunks of bare paper around it
         int bx = (x0 - edge) * 16, bz = (z0 - edge) * 16, w = (x1 - x0 + 1 + 2 * edge) * 16, h = (z1 - z0 + 1 + 2 * edge) * 16;
         File folder = new File(Minecraft.getInstance().gameDirectory, "screenshots");
@@ -78,7 +80,7 @@ public final class MapExport {
             try {
                 File file = new File(folder, "map_" + Util.getFilenameFormattedDateTime() + ".png");
                 folder.mkdirs();
-                write(snapshots, stamps, bx, bz, w, h, file);
+                write(snapshots, stamps, lines, bx, bz, w, h, file);
                 done(Component.translatable("wayfarer_map.export.done", "screenshots/" + file.getName()));
             } catch (Throwable t) {
                 WayfarerMap.LOG.error("Could not save the map as a picture", t);
@@ -105,7 +107,7 @@ public final class MapExport {
         return list;
     }
 
-    private static void write(List<RegionPainter.Snapshot> snapshots, List<Stamp> stamps, int bx, int bz, int w, int h, File file) throws IOException {
+    private static void write(List<RegionPainter.Snapshot> snapshots, List<Stamp> stamps, List<Stroke> lines, int bx, int bz, int w, int h, File file) throws IOException {
         double scale = Math.min(1, LARGEST / (double) Math.max(w, h));
         int iw = Math.max(1, (int) (w * scale)), ih = Math.max(1, (int) (h * scale));
         BufferedImage image = new BufferedImage(iw, ih, BufferedImage.TYPE_INT_RGB);
@@ -138,6 +140,18 @@ public final class MapExport {
             int px0 = (int) Math.round(((double) snapshot.rx() * size - bx) * scale), pz0 = (int) Math.round(((double) snapshot.rz() * size - bz) * scale);
             int px1 = (int) Math.round(((snapshot.rx() + 1.0) * size - bx) * scale), pz1 = (int) Math.round(((snapshot.rz() + 1.0) * size - bz) * scale);
             g.drawImage(tile, px0, pz0, px1, pz1, 0, 0, size, size, null);
+        }
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(new java.awt.Color(0x241812));
+        for (Stroke line : lines) {
+            for (int i = 1; i < line.size(); i++) {
+                double x = (line.x(i - 1) - bx) * scale, y = (line.z(i - 1) - bz) * scale, dx = (line.x(i) - bx) * scale - x, dy = (line.z(i) - bz) * scale - y;
+                int n = Math.max(1, (int) Math.ceil(Math.hypot(dx, dy) / 0.6));
+                for (int k = 0; k < n; k++) {
+                    double t = k / (double) n, wide = (line.width(i - 1) + (line.width(i) - line.width(i - 1)) * t) * scale;
+                    g.fill(new java.awt.geom.Ellipse2D.Double(x + dx * t - wide / 2, y + dy * t - wide / 2, wide, wide));
+                }
+            }
         }
         Map<Identifier, BufferedImage> textures = new HashMap<>();
         for (Stamp stamp : stamps) {

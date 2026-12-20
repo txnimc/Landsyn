@@ -30,14 +30,17 @@ import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.Pin;
 import ol1v3.wayfarermap.data.PinType;
 import ol1v3.wayfarermap.data.Rumour;
+import ol1v3.wayfarermap.data.Stroke;
 import org.jspecify.annotations.Nullable;
 
 /** Everything the server keeps for one player's map. */
 public final class PlayerMap {
-    private static final int VERSION = 5;
+    private static final int VERSION = 6;
 
     public final Map<String, ExploredArea> areas = new HashMap<>();
     public final Map<String, List<Pin>> pins = new HashMap<>();
+    /** Lines drawn in ink, per dimension. */
+    public final Map<String, List<Stroke>> ink = new HashMap<>();
     public final List<Landmark> landmarks = new ArrayList<>();
     public final List<Rumour> rumours = new ArrayList<>();
     /** Land seen from a height but not walked, per dimension: chunk to {@link Glimpses#pack}. */
@@ -98,6 +101,22 @@ public final class PlayerMap {
         return change();
     }
 
+    /** Keeps a line and gives it its number; null when there are too many already. */
+    public @Nullable Stroke draw(String dim, Stroke line) {
+        List<Stroke> lines = ink(dim);
+        if (!line.sound() || lines.size() >= MOST_INK) return null;
+        Stroke kept = line.withId(nextPinId++);
+        lines.add(kept);
+        dirty = true;
+        return kept;
+    }
+
+    public boolean erase(String dim, int id) {
+        return ink(dim).removeIf(line -> line.id() == id) && change();
+    }
+
+    private static final int MOST_INK = 3000;
+
     private static String clean(String label) {
         return label.length() > 40 ? label.substring(0, 40) : label;
     }
@@ -130,6 +149,10 @@ public final class PlayerMap {
 
     public List<Pin> pins(String dimension) {
         return pins.computeIfAbsent(dimension, d -> new ArrayList<>());
+    }
+
+    public List<Stroke> ink(String dimension) {
+        return ink.computeIfAbsent(dimension, d -> new ArrayList<>());
     }
 
     public Long2LongOpenHashMap sampled(String dimension) {
@@ -235,6 +258,12 @@ public final class PlayerMap {
             out.writeInt(home.x);
             out.writeInt(home.z);
         }
+        out.writeInt(ink.size());
+        for (Map.Entry<String, List<Stroke>> e : ink.entrySet()) {
+            out.writeUTF(e.getKey());
+            out.writeInt(e.getValue().size());
+            for (Stroke line : e.getValue()) line.write(out);
+        }
     }
 
     /** Maps before version 3 saw the block under the surface: the dirt below the grass. Right until walked past again. */
@@ -277,6 +306,14 @@ public final class PlayerMap {
         }
         if (version >= 4) map.trackedPin = in.readInt();
         if (version >= 5 && in.readBoolean()) map.home = new Home(in.readUTF(), in.readInt(), in.readInt());
+        if (version >= 6) {
+            int dims = in.readInt();
+            for (int i = 0; i < dims; i++) {
+                List<Stroke> lines = map.ink(in.readUTF());
+                int count = in.readInt();
+                for (int j = 0; j < count; j++) lines.add(Stroke.read(in));
+            }
+        }
         return map;
     }
 }

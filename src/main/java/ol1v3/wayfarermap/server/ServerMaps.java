@@ -21,11 +21,15 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.storage.LevelResource;
 import ol1v3.wayfarermap.MapConfig;
 import ol1v3.wayfarermap.WayfarerMap;
+import ol1v3.wayfarermap.api.MapRegion;
+import ol1v3.wayfarermap.api.RegionSource;
+import ol1v3.wayfarermap.api.WayfarerMapApi;
 import ol1v3.wayfarermap.data.ChunkKey;
 import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.ExploredArea;
 import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.Rumour;
+import ol1v3.wayfarermap.data.Stroke;
 import ol1v3.wayfarermap.net.MapPayload;
 import ol1v3.wayfarermap.net.Messages;
 import ol1v3.wayfarermap.net.Msg;
@@ -49,6 +53,7 @@ public final class ServerMaps {
         final LongArrayFIFOQueue glimpses = new LongArrayFIFOQueue();
         Outskirts.Surroundings surroundings = new Outskirts.Surroundings();
         String lastMarkers = "";
+        int lastRegions;
         boolean visibleSent;
     }
 
@@ -112,6 +117,7 @@ public final class ServerMaps {
             flush(player, session);
             if ((tick + player.getId()) % SAMPLE_INTERVAL == 5) flushSurroundings(player, session);
             if ((tick + player.getId()) % 40 == 0) sendMarkersIfChanged(player, session);
+            if ((tick + player.getId()) % 40 == 20) sendRegionsIfChanged(player, session);
         }
         if (tick % 20 == 0) sendPlayerPositions(s);
         if (tick % (20 * 60 * 5) == 0) saveAll();
@@ -165,7 +171,7 @@ public final class ServerMaps {
         }
         Session session = new Session();
         SESSIONS.put(player.getUUID(), session);
-        send(player, Messages.hello(MapConfig.allowSharingPosition));
+        send(player, Messages.hello(MapConfig.allowSharingPosition, MapConfig.rules));
         startSync(player, session);
     }
 
@@ -175,6 +181,7 @@ public final class ServerMaps {
         session.outgoing.clear();
         session.glimpses.clear();
         session.lastMarkers = "";
+        session.lastRegions = 0;
         session.surroundings.drop();
         session.surroundings = new Outskirts.Surroundings();
         PlayerMap map = map(player);
@@ -184,6 +191,7 @@ public final class ServerMaps {
         for (long key : map.glimpses(dim).keySet()) session.glimpses.enqueue(key);
         if (layers == 1) session.surroundings.scan(map.area(dim), player.getBlockX() >> 4, player.getBlockZ() >> 4);
         sendPins(player);
+        for (MapPayload part : Messages.ink(map.ink(dim), true)) send(player, part);
         sendSettings(player);
         sendMarkersIfChanged(player, session);
     }
@@ -263,6 +271,23 @@ public final class ServerMaps {
         send(player, Messages.markers(home, landmarks, rumours, grave, mooring));
     }
 
+    /** What other mods show on the map. */
+    private static void sendRegionsIfChanged(ServerPlayer player, Session session) {
+        List<MapRegion> regions = new ArrayList<>();
+        for (RegionSource source : WayfarerMapApi.regionSources()) {
+            try {
+                regions.addAll(source.regions(player, player.level()));
+            } catch (Exception e) {
+                WayfarerMap.LOG.error("{} could not name its regions", source.getClass().getName(), e);
+            }
+        }
+        int look = 0;
+        for (MapRegion region : regions) look = look * 31 + region.look();
+        if (look == session.lastRegions) return;
+        session.lastRegions = look;
+        for (MapPayload part : Messages.regions(regions)) send(player, part);
+    }
+
     private static void sendPlayerPositions(MinecraftServer s) {
         if (SESSIONS.isEmpty()) return;
         List<ServerPlayer> players = s.getPlayerList().getPlayers();
@@ -310,6 +335,16 @@ public final class ServerMaps {
 
     public static void onTrackPin(ServerPlayer player, int id) {
         if (map(player).trackPin(id)) sendPins(player);
+    }
+
+    public static void onDraw(ServerPlayer player, Stroke line) {
+        Stroke kept = !MapConfig.rules.drawing() ? null : map(player).draw(dimension(player), line);
+        // none: the client takes back what it drew ahead of the answer
+        for (MapPayload part : Messages.ink(kept == null ? List.of() : List.of(kept), false)) send(player, part);
+    }
+
+    public static void onErase(ServerPlayer player, int id) {
+        map(player).erase(dimension(player), id);
     }
 
     /** A ripple on the map of everyone in this dimension who shares their position, when the sender does too. */

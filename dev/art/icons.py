@@ -186,6 +186,21 @@ def quill():
     save(img, "pin_note")
 
 
+def pen():
+    """A dip pen, nib down to the left, with the line it has just drawn."""
+    img, d = canvas()
+    d.polygon([(226, 18), (238, 30), (150, 142), (126, 130), (114, 106)], fill=W)
+    d.polygon([(106, 116), (116, 140), (140, 150), (104, 186), (44, 212), (70, 152)], fill=W)
+    d.line((48, 208, 98, 158), fill=CLEAR, width=8)
+    d.ellipse((88, 148, 108, 168), fill=CLEAR)
+    for i in range(300):
+        t = i / 299
+        x, y = 52 + 176 * t, 226 - 14 * math.sin(t * 6.6) * (1 - t * 0.5)
+        r = 8 * math.sin(math.pi * min(1, t * 0.85 + 0.15)) ** 0.6 + 1
+        d.ellipse((x - r, y - r, x + r, y + r), fill=W)
+    save(img, "pen")
+
+
 def strike():
     """Two quick strokes of a pen, thinning out where it lifted."""
     img, d = canvas()
@@ -239,6 +254,6 @@ if __name__ == "__main__":
     dot(); fire(); house(); cave(); cross(); star()
     arrow("player"); arrow("other_player", hollow=True)
     bed(); boss(); ruin(); portal()
-    grave(); boat(); mount(); quill(); strike()
+    grave(); boat(); mount(); quill(); pen(); strike()
     place_list(); bar_pins()
     print("icons written to", os.path.normpath(OUT))

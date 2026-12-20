@@ -1,6 +1,7 @@
 package ol1v3.wayfarermap.api;
 
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import ol1v3.wayfarermap.data.Landmark;
@@ -16,7 +17,18 @@ import ol1v3.wayfarermap.server.ServerMaps;
  * {@code assets/<namespace>/wayfarer_map/sketches/*.json}. The label is shown under the icon.
  */
 public final class WayfarerMapApi {
+    private static final List<RegionSource> SOURCES = new CopyOnWriteArrayList<>();
+
     private WayfarerMapApi() {
+    }
+
+    /** Areas to show on players' maps, such as claims; once, when your mod starts. */
+    public static void addRegions(RegionSource source) {
+        SOURCES.add(source);
+    }
+
+    public static List<RegionSource> regionSources() {
+        return SOURCES;
     }
 
     public static void revealLandmark(ServerPlayer player, String id, ServerLevel level, int x, int z, String icon, String label) {

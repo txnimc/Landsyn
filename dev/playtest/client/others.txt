@@ -1,0 +1,48 @@
+# Waypoints of other map mods, regions of other mods, and what a pack can ask for (run ink.txt first for a mapped world).
+
+cmd time set 6000
+cmd weather clear
+java map_server_ready
+cmd execute in minecraft:overworld run tp @a 8 200 8
+cmd give @a compass
+cmd clear @a
+wait 60
+java other_maps
+java open_map 0 0 1.2
+wait 60
+java map_list 1 camp
+wait 10
+shot import_offer
+java other_maps_take
+wait 10
+java other_maps_taken
+java regions_on
+wait 60
+java regions 3
+close
+java open_map 0 0 1.2
+wait 80
+shot regions
+close
+java open_map 60 -20 0.4
+wait 80
+shot regions_near
+close
+java open_map 0 0 5
+wait 80
+shot regions_far
+close
+java carries yes
+java strict yes
+wait 20
+java carries no
+cmd give @a compass
+wait 10
+java carries yes
+java open_map 0 0 1
+wait 60
+shot strict
+close
+java strict no
+wait 20
+java carries yes

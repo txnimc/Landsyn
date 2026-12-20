@@ -30,6 +30,12 @@ import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.Pin;
 import ol1v3.wayfarermap.data.PinType;
+import ol1v3.wayfarermap.data.Stroke;
+import ol1v3.wayfarermap.WayfarerMap;
+import ol1v3.wayfarermap.api.MapRegion;
+import ol1v3.wayfarermap.api.client.MapOverlay;
+import ol1v3.wayfarermap.api.client.WayfarerMapClientApi;
+import ol1v3.wayfarermap.client.render.Ribbon;
 import ol1v3.wayfarermap.mixin.client.GuiGraphicsExtractorAccessor;
 import ol1v3.wayfarermap.net.Msg;
 import ol1v3.wayfarermap.server.Layers;
@@ -64,6 +70,13 @@ public class MapScreen extends Screen {
     private boolean closing;
     /** Overall, and of the buttons and texts. */
     private float alpha = 1, ui = 1;
+
+    /** How many waypoints another map mod left that are no pins yet. */
+    private int left;
+    /** Whether the pen is out, and while it is on the paper the pen itself. */
+    private boolean drawing;
+    private @Nullable InkPen pen;
+    private double penX, penY;
 
     /** The layer drawn last, and when it changed. */
     private int sheet = -1;
@@ -352,6 +365,8 @@ public class MapScreen extends Screen {
                 drawLife(g, noises, pose);
                 if (mood.scorched()) mark(g, noises, pose, width / 2f, height / 2f, width / 2f, height / 2f, 5, 0, fade(0xFFFFFFFF));
             }
+            drawRegions(g, noises, pose);
+            drawInk(g, noises, pose);
             drawMarkers(g, noises, pose);
             if (ui > 0) drawInterface(g);
             super.extractRenderState(g);
@@ -481,6 +496,200 @@ public class MapScreen extends Screen {
                 }
             }
         }
+    }
+
+    private void drawRegions(GuiGraphicsExtractor g, TextureSetup noises, Matrix3x2f pose) {
+        for (MapRegion region : ClientMap.REGIONS) region(g, noises, pose, region);
+        if (WayfarerMapClientApi.overlays().isEmpty()) return;
+        MapOverlay.Canvas canvas = new MapOverlay.Canvas() {
+            @Override
+            public GuiGraphicsExtractor graphics() {
+                return g;
+            }
+
+            @Override
+            public String dimension() {
+                return ClientMap.dimension;
+            }
+
+            @Override
+            public float x(double worldX, double worldZ) {
+                return screenX(worldX, worldZ);
+            }
+
+            @Override
+            public float y(double worldX, double worldZ) {
+                return screenY(worldX, worldZ);
+            }
+
+            @Override
+            public float blocksPerPixel() {
+                return view;
+            }
+
+            @Override
+            public int fade(int argb) {
+                return MapScreen.this.fade(argb);
+            }
+
+            @Override
+            public void region(MapRegion region) {
+                MapScreen.this.region(g, noises, pose, region);
+            }
+
+            @Override
+            public void line(int rgb, float width, float... points) {
+                ribbon(g, noises, pose, Ribbon.through(points.length / 2, false, (i, into) -> along(points, i, width / 2, into)), 0xF0000000 | rgb, 0, 0);
+            }
+        };
+        for (MapOverlay overlay : WayfarerMapClientApi.overlays()) {
+            try {
+                overlay.draw(canvas);
+            } catch (Exception e) {
+                WayfarerMap.LOG.error("{} could not draw on the map", overlay.getClass().getName(), e);
+            }
+        }
+    }
+
+    private void along(float[] line, int i, float half, float[] into) {
+        float x = line[i * 2], z = line[i * 2 + 1];
+        into[0] = screenX(x, z);
+        into[1] = screenY(x, z);
+        into[2] = half;
+        into[3] = x;
+        into[4] = z;
+    }
+
+    /** An area: its border in ink of its colour, a wash along the inside, and its name across the widest part. */
+    private void region(GuiGraphicsExtractor g, TextureSetup noises, Matrix3x2f pose, MapRegion region) {
+        ScreenRectangle screen = new ScreenRectangle(0, 0, width, height);
+        float midX = 0, midY = 0, wide = 0;
+        int dark = 0xE0000000 | (region.color() >> 16 & 255) * 2 / 5 << 16 | (region.color() >> 8 & 255) * 2 / 5 << 8 | (region.color() & 255) * 2 / 5;
+        for (float[] line : region.outlines()) {
+            int points = line.length / 2, every = Math.max(1, (int) (view / 4));
+            if (points / every < 3) every = 1;
+            int step = every, kept = points / step;
+            if (kept < 3) continue;
+            // the hand that drew it shook a little
+            Ribbon border = Ribbon.through(kept, true, (i, into) -> {
+                along(line, i * step, 0.85f + 0.3f * Noise.rand(i, kept, 821), into);
+                into[0] += (Noise.rand(i, 1, 822) - 0.5f) * 1.6f;
+                into[1] += (Noise.rand(i, 2, 823) - 0.5f) * 1.6f;
+            });
+            if (border == null) continue;
+            ScreenRectangle size = border.bounds(0), bounds = screen.intersection(border.bounds(14));
+            if (size.width() > wide) {
+                wide = size.width();
+                midX = size.left() + size.width() / 2f;
+                midY = size.top() + size.height() / 2f;
+            }
+            if (bounds == null) continue;
+            float deep = Math.clamp(Math.min(size.width(), size.height()) * 0.3f, 2, 13);
+            submit(g, new MapMesh(MapPipelines.MARKS, noises, screen, bounds, border.wash(pose, mood, fade(0xB0000000 | region.color() & 0xFFFFFF), deep)));
+            ribbon(g, noises, pose, border, 0x60EAD9B6, 0.9f, 0);
+            ribbon(g, noises, pose, border, dark, 0, 0);
+        }
+        if (region.name().isEmpty() || wide < 30) return;
+        float scale = Math.clamp(wide * 0.6f / Math.max(Handwriting.width(region.name()), 1), 0.15f, 0.5f);
+        if (Handwriting.knows(region.name())) {
+            if (Handwriting.width(region.name()) * scale < wide * 1.2f) ink(g, region.name(), midX, midY, scale, dark);
+        } else {
+            label(g, Component.literal(region.name()), midX, midY - 3);
+        }
+    }
+
+    private void drawInk(GuiGraphicsExtractor g, TextureSetup noises, Matrix3x2f pose) {
+        long now = System.nanoTime();
+        ClientMap.WET.values().removeIf(at -> now - at > 3_000_000_000L);
+        for (Stroke line : ClientMap.INK) {
+            Long at = ClientMap.WET.get(line.points());
+            line(g, noises, pose, line, at == null ? 0 : 1 - Math.clamp((now - at) / 3e9f, 0f, 1f));
+        }
+        if (pen == null) return;
+        boolean done = pen.move(penX, penY, this::world);
+        Stroke line = done ? pen.finish(this::world) : pen.line();
+        if (line != null) line(g, noises, pose, line, 1);
+        if (!done) return;
+        pen = null;
+        if (line != null) ClientMap.draw(line);
+    }
+
+    private void line(GuiGraphicsExtractor g, TextureSetup noises, Matrix3x2f pose, Stroke line, float wet) {
+        // off the screen altogether
+        double reach = Math.hypot(width, height) * view;
+        boolean near = false;
+        for (int i = 0; i < line.size() && !near; i += 4) near = Math.abs(line.x(i) - centerX) < reach && Math.abs(line.z(i) - centerZ) < reach;
+        if (!near) return;
+        // it lies over the land without following every bump
+        int count = line.size();
+        float[] sums = new float[count + 1];
+        float widest = 0.01f;
+        for (int i = 0; i < count; i++) widest = Math.max(widest, line.width(i));
+        float most = widest;
+        for (int i = 0; i < count; i++) sums[i + 1] = sums[i] + rise(line.x(i), line.z(i));
+        Ribbon ribbon = Ribbon.through(count, false, (i, into) -> {
+            float x = line.x(i), z = line.z(i);
+            int from = Math.max(i - 14, 0), to = Math.min(i + 15, count);
+            float h = (sums[to] - sums[from]) / (to - from), half = line.width(i) * eye.scale(x, z, h) / 2;
+            into[0] = eye.x(x, z, h);
+            into[1] = eye.y(x, z, h);
+            // up close it stays a line, and from far off one still sees it
+            float least = 0.7f * line.width(i) / most;
+            into[2] = (float) Math.sqrt(half * half / (1 + half * half / 18) + least * least);
+            into[3] = x;
+            into[4] = z;
+        });
+        // the paper shows a little around it, or it would be lost on dark woods
+        ribbon(g, noises, pose, ribbon, mood.scorched() ? 0x70B08A62 : 0x60EAD9B6, 1.1f, 0);
+        ribbon(g, noises, pose, ribbon, 0xF0241812, 0, wet);
+    }
+
+    private void ribbon(GuiGraphicsExtractor g, TextureSetup noises, Matrix3x2f pose, @Nullable Ribbon ribbon, int argb, float extra, float wet) {
+        if (ribbon == null) return;
+        ScreenRectangle screen = new ScreenRectangle(0, 0, width, height), bounds = screen.intersection(ribbon.bounds(extra));
+        if (bounds == null) return;
+        submit(g, new MapMesh(MapPipelines.MARKS, noises, screen, bounds, ribbon.content(pose, mood, fade(argb), extra, wet)));
+    }
+
+    /** Rubs out the line under a point of the screen. */
+    private boolean rub(double mx, double my) {
+        Stroke hit = null;
+        double nearest = 6 * 6;
+        for (Stroke line : ClientMap.INK) {
+            float ax = screenX(line.x(0), line.z(0)), ay = screenY(line.x(0), line.z(0));
+            for (int i = 1; i < line.size(); i++) {
+                float bx = screenX(line.x(i), line.z(i)), by = screenY(line.x(i), line.z(i));
+                double dx = bx - ax, dy = by - ay, t = Math.clamp(((mx - ax) * dx + (my - ay) * dy) / Math.max(dx * dx + dy * dy, 1e-6), 0.0, 1.0);
+                double d = Mth.square(ax + dx * t - mx) + Mth.square(ay + dy * t - my);
+                if (d < nearest) {
+                    nearest = d;
+                    hit = line;
+                }
+                ax = bx;
+                ay = by;
+            }
+        }
+        if (hit == null) return false;
+        ClientMap.erase(hit);
+        return true;
+    }
+
+    private int penButtonY() {
+        return listButtonY() + 20;
+    }
+
+    private boolean overPenButton(double mx, double my) {
+        return ClientMap.rules().drawing() && mx >= width - 27 && mx < width - 5 && my >= penButtonY() - 3 && my < penButtonY() + 17;
+    }
+
+    private void takePen(boolean out) {
+        drawing = out;
+        pen = null;
+        if (!out) return;
+        cancelPin();
+        closeList();
+        menuPin = null;
+        MapSounds.quill();
     }
 
     private void drawMarkers(GuiGraphicsExtractor g, TextureSetup noises, Matrix3x2f pose) {
@@ -617,7 +826,7 @@ public class MapScreen extends Screen {
         Component biome = biomeName(at[0], at[1]);
         if (biome != null) g.text(font, biome, width - 10 - font.width(biome), 9, fadeUi(TEXT), true);
         // where that is, and how far off
-        if (ClientMap.mappable) {
+        if (ClientMap.mappable && ClientMap.rules().coordinates()) {
             Component spot = Component.translatable("wayfarer_map.spot", (int) Math.floor(at[0]), (int) Math.floor(at[1]), Math.round(Math.hypot(at[0] - playerX(), at[1] - playerZ())));
             small(g, spot, width - 10 - font.width(spot) * 0.75f, 20);
         }
@@ -643,6 +852,11 @@ public class MapScreen extends Screen {
         if (findBox != null) g.fill(width - 27, ly - 3, width - 7, ly + 17, fadeUi(0x55000000));
         g.blit(GuiPipeline.TEXTURED, icon("list"), width - 23, ly + 1, 0, 0, 14, 14, 64, 64, 64, 64, fadeUi(0x60000000));
         g.blit(GuiPipeline.TEXTURED, icon("list"), width - 24, ly, 0, 0, 14, 14, 64, 64, 64, 64, fadeUi(findBox != null ? 0xFFFFFFFF : overList ? 0xEEFFFFFF : 0xAAFFFFFF));
+        int penY = penButtonY();
+        if (!ClientMap.rules().drawing()) penY = -100;
+        if (drawing) g.fill(width - 27, penY - 3, width - 7, penY + 17, fadeUi(0x55000000));
+        g.blit(GuiPipeline.TEXTURED, icon("pen"), width - 23, penY + 1, 0, 0, 14, 14, 64, 64, 64, 64, fadeUi(0x60000000));
+        g.blit(GuiPipeline.TEXTURED, icon("pen"), width - 24, penY, 0, 0, 14, 14, 64, 64, 64, 64, fadeUi(drawing ? 0xFFFFFFFF : overPenButton(mx, my) ? 0xEEFFFFFF : 0xAAFFFFFF));
         if (findBox != null) drawList(g, mx, my);
 
         if (ClientMap.layered()) {
@@ -657,10 +871,10 @@ public class MapScreen extends Screen {
         }
 
         // hints, bottom left
-        String[] hints = {"export", "find", "ping", "menu", "move", "cross", "add"};
+        String[] hints = drawing ? new String[] {"ink_stop", "ink_undo", "ink_move", "ink_rub", "ink"} : new String[] {"export", "find", "draw", "ping", "menu", "move", "cross", "add"};
         int line = 0;
         for (String hint : hints)
-            if (ClientMap.serverHasMod || !hint.equals("ping")) small(g, Component.translatable("wayfarer_map.hint." + hint), 10, height - 11 - line++ * 9);
+            if ((ClientMap.serverHasMod || !hint.equals("ping")) && (ClientMap.rules().drawing() || !hint.equals("draw"))) small(g, Component.translatable("wayfarer_map.hint." + hint), 10, height - 11 - line++ * 9);
         Component saved = MapExport.message();
         if (saved != null) centered(g, saved, 12);
 
@@ -743,7 +957,7 @@ public class MapScreen extends Screen {
     }
 
     private int listRows(int places) {
-        return Math.min(places, Math.max(1, (height - 34 - 18 - 24) / ROW));
+        return Math.min(places, Math.max(1, (height - 34 - 18 - 24 - (left > 0 ? 20 : 0)) / ROW));
     }
 
     private void toggleList() {
@@ -758,6 +972,7 @@ public class MapScreen extends Screen {
         findBox.setHint(hint);
         findBox.setResponder(text -> listScroll = 0);
         listScroll = 0;
+        left = ClientMap.rules().importing() && ClientMap.ready() && ClientMap.mappable ? OtherMaps.find().size() : 0;
         addRenderableWidget(findBox);
         setFocused(findBox);
         MapSounds.quill();
@@ -770,6 +985,15 @@ public class MapScreen extends Screen {
 
     private List<Places.Place> places() {
         return findBox == null ? List.of() : Places.find(findBox.getValue(), playerX(), playerZ());
+    }
+
+    /** Below the list, when another map mod left waypoints here. */
+    private int leftY() {
+        return 56 + Math.max(1, listRows(places().size())) * ROW;
+    }
+
+    private boolean overLeft(double mx, double my) {
+        return left > 0 && findBox != null && mx >= listX() && mx < listX() + LIST_WIDTH && my >= leftY() && my < leftY() + 16;
     }
 
     private int listRow(double mx, double my, int rows) {
@@ -798,6 +1022,11 @@ public class MapScreen extends Screen {
             if (font.width(name) > farX - x - 24) name = font.plainSubstrByWidth(name, farX - x - 30) + "...";
             int color = place.pin() != 0 && place.pin() == ClientMap.tracked ? 0xFFFFD27A : place.crossed() ? TEXT_DIM : TEXT;
             g.text(font, name, x + 19, y + 3, fadeUi(color), true);
+        }
+        if (left > 0) {
+            int y = leftY();
+            g.fill(x, y, x + LIST_WIDTH, y + 16, fadeUi(overLeft(mx, my) ? 0xE04A3622 : 0xC0281C12));
+            small(g, Component.translatable("wayfarer_map.import", left), x + 6, y + 5);
         }
     }
 
@@ -898,8 +1127,21 @@ public class MapScreen extends Screen {
             dragLength = 100;
             return true;
         }
+        if (overPenButton(mx, my)) {
+            takePen(!drawing);
+            dragLength = 100;
+            return true;
+        }
         if (overListButton(mx, my)) {
+            drawing = false;
             toggleList();
+            dragLength = 100;
+            return true;
+        }
+        if (overLeft(mx, my)) {
+            OtherMaps.take();
+            left = 0;
+            MapSounds.quill();
             dragLength = 100;
             return true;
         }
@@ -923,6 +1165,7 @@ public class MapScreen extends Screen {
         for (int i = 0; i < PinType.values().length; i++) {
             if (!overPinType(i, mx, my)) continue;
             selectedPin = i;
+            drawing = false;
             dragLength = 100; // not a click on the map
             return true;
         }
@@ -940,6 +1183,18 @@ public class MapScreen extends Screen {
             return true;
         }
         if (!ClientMap.ready() || !ClientMap.mappable) return true;
+        if (drawing) {
+            if (event.isLeftMouse() && pen == null) {
+                arrive();
+                zoom = view;
+                penX = mx;
+                penY = my;
+                pen = new InkPen(mx, my, view, this::world);
+            } else if (event.isRightMouse() && rub(mx, my)) {
+                MapSounds.strike();
+            }
+            return true;
+        }
         Pin hit = pinAt(mx, my);
         if (event.isRightMouse() && hit != null) {
             openMenu(hit, mx, my);
@@ -957,6 +1212,11 @@ public class MapScreen extends Screen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         if (Dive.running()) return true;
+        if (pen != null && event.isLeftMouse()) {
+            pen.lift();
+            return true;
+        }
+        if (drawing) return super.mouseReleased(event);
         Pin moved = carrying ? held : null;
         held = null;
         carrying = false;
@@ -1070,6 +1330,16 @@ public class MapScreen extends Screen {
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (Dive.running()) return true;
         if (nameBox != null && nameBox.isFocused() && nameBox.isMouseOver(event.x(), event.y())) return super.mouseDragged(event, dx, dy);
+        if (drawing && event.isRightMouse()) {
+            if (rub(event.x(), event.y())) MapSounds.strike();
+            return true;
+        }
+        if (drawing && event.isLeftMouse()) {
+            penX = event.x();
+            penY = event.y();
+            return true;
+        }
+        if (pen != null) return true;
         if (!event.isLeftMouse() && !event.isMiddleMouse()) return super.mouseDragged(event, dx, dy);
         dragLength += Math.abs(dx) + Math.abs(dy);
         if (dragLength < 3) return true;
@@ -1095,7 +1365,7 @@ public class MapScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
-        if (scrollY == 0 || Dive.running()) return false;
+        if (scrollY == 0 || Dive.running() || pen != null) return false;
         if (findBox != null) {
             int count = places().size(), rows = listRows(count);
             if (mx >= listX() && mx < listX() + LIST_WIDTH && my >= 34 && my < 52 + rows * ROW) {
@@ -1149,6 +1419,22 @@ public class MapScreen extends Screen {
             menuPin = null;
             return true;
         }
+        if (drawing && event.key() == InputConstants.KEY_ESCAPE) {
+            takePen(false);
+            return true;
+        }
+        if (nameBox == null && event.key() == InputConstants.KEY_D && !Dive.running() && ClientMap.rules().drawing()) {
+            takePen(!drawing);
+            return true;
+        }
+        if (drawing && event.key() == InputConstants.KEY_Z && event.hasControlDown()) {
+            for (int i = ClientMap.INK.size() - 1; i >= 0; i--) {
+                if (ClientMap.INK.get(i).id() == 0) continue;
+                ClientMap.erase(ClientMap.INK.get(i));
+                break;
+            }
+            return true;
+        }
         if (MapKey.KEY.matches(event)) {
             if (Dive.running()) turnBack();
             else onClose();
@@ -1176,6 +1462,20 @@ public class MapScreen extends Screen {
         this.centerX = x;
         this.centerZ = z;
         this.zoom = view = Math.clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+    }
+
+    /** For the playtest: draws with the pen along points of the screen, so many pixels a second. */
+    public void debugDraw(double[] path, float speed) {
+        eye();
+        InkPen hand = new InkPen(path[0], path[1], view, this::world);
+        float step = 1 / 60f;
+        for (int i = 2; i + 1 < path.length; i += 2) {
+            double dx = path[i] - path[i - 2], dy = path[i + 1] - path[i - 1], way = Math.hypot(dx, dy);
+            int n = Math.max(1, (int) Math.round(way / speed / step));
+            for (int k = 1; k <= n; k++) hand.advance(path[i - 2] + dx * k / n, path[i - 1] + dy * k / n, step, this::world);
+        }
+        for (int k = 0; k < 12; k++) hand.advance(path[path.length - 2], path[path.length - 1], step, this::world);
+        ClientMap.draw(hand.finish(this::world));
     }
 
     /** For the playtest: the list of places with words typed in, or the menu of the first pin. */

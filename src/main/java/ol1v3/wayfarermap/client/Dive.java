@@ -72,6 +72,7 @@ public final class Dive {
 
     /** Only under the open sky: indoors there is nowhere to rise to. */
     public static boolean possible() {
+        if (!ClientMap.rules().dive()) return false;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.player.isSleeping() || mc.player.hurtTime > 0) return false;
         BlockPos eyes = BlockPos.containing(mc.player.getEyePosition());

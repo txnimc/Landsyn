@@ -9,7 +9,7 @@ import java.io.UncheckedIOException;
 
 /** Message kinds and small helpers to write and read a message body. */
 public final class Msg {
-    public static final int PROTOCOL = 4;
+    public static final int PROTOCOL = 5;
 
     // server to client
     public static final int S_HELLO = 1;
@@ -23,6 +23,8 @@ public final class Msg {
     public static final int S_PING = 9;
     public static final int S_GLIMPSES = 10;
     public static final int S_OUTSKIRTS = 11;
+    public static final int S_INK = 12;
+    public static final int S_REGIONS = 13;
 
     // client to server
     public static final int C_HELLO = 101;
@@ -33,6 +35,8 @@ public final class Msg {
     public static final int C_PING = 106;
     public static final int C_EDIT_PIN = 107;
     public static final int C_TRACK_PIN = 108;
+    public static final int C_DRAW = 109;
+    public static final int C_ERASE = 110;
 
     private Msg() {
     }

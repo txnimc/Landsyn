@@ -24,6 +24,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import ol1v3.wayfarermap.MapConfig;
 import ol1v3.wayfarermap.WayfarerMap;
 import ol1v3.wayfarermap.data.ChunkKey;
 import ol1v3.wayfarermap.data.Landmark;
@@ -42,7 +43,7 @@ public final class Discoveries {
 
     static void tick(ServerPlayer player, PlayerMap map, String dim) {
         if (player.isSpectator() || !player.isAlive()) return;
-        structures(player, map, dim);
+        if (MapConfig.structures) structures(player, map, dim);
         onTheWay(player, map, dim);
     }
 
@@ -105,6 +106,7 @@ public final class Discoveries {
 
     /** After a trade: a wandering trader always has a story, once; a villager now and then. */
     public static void onTrade(ServerPlayer player, AbstractVillager trader) {
+        if (!MapConfig.rumours) return;
         if (trader instanceof WanderingTrader) {
             if (!trader.addTag(WayfarerMap.MOD_ID + ".told")) return;
         } else if (player.getRandom().nextInt(10) != 0) {

@@ -9,7 +9,10 @@ import ol1v3.wayfarermap.data.ChunkKey;
 import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.ExploredArea;
 import ol1v3.wayfarermap.data.Landmark;
+import ol1v3.wayfarermap.MapConfig;
+import ol1v3.wayfarermap.api.MapRegion;
 import ol1v3.wayfarermap.data.Pin;
+import ol1v3.wayfarermap.data.Stroke;
 import ol1v3.wayfarermap.server.PlayerMap;
 import org.jspecify.annotations.Nullable;
 
@@ -20,10 +23,15 @@ public final class Messages {
     private Messages() {
     }
 
-    public static MapPayload hello(boolean sharing) {
+    public static MapPayload hello(boolean sharing, MapConfig.Rules rules) {
         return Msg.build(Msg.S_HELLO, out -> {
             out.writeInt(Msg.PROTOCOL);
             out.writeBoolean(sharing);
+            out.writeUTF(rules.item());
+            out.writeBoolean(rules.dive());
+            out.writeBoolean(rules.coordinates());
+            out.writeBoolean(rules.drawing());
+            out.writeBoolean(rules.importing());
         });
     }
 
@@ -67,6 +75,41 @@ public final class Messages {
             for (Pin pin : pins) pin.write(out);
             out.writeInt(tracked);
         });
+    }
+
+    /** In parts that fit into a message. {@code all}: the first part replaces what was there. */
+    public static List<MapPayload> ink(List<Stroke> lines, boolean all) {
+        List<MapPayload> parts = new ArrayList<>();
+        int at = 0;
+        do {
+            int from = at, size = 0;
+            while (at < lines.size() && size < 60000) size += lines.get(at++).points().length * 4 + 6;
+            List<Stroke> part = lines.subList(from, at);
+            boolean first = all && from == 0;
+            parts.add(Msg.build(Msg.S_INK, out -> {
+                out.writeBoolean(first);
+                out.writeInt(part.size());
+                for (Stroke line : part) line.write(out);
+            }));
+        } while (at < lines.size());
+        return parts;
+    }
+
+    /** All the regions of a dimension, in parts that fit into a message; the first part replaces what was there. */
+    public static List<MapPayload> regions(List<MapRegion> regions) {
+        List<MapPayload> parts = new ArrayList<>();
+        int at = 0;
+        do {
+            int from = at, size = 0;
+            while (at < regions.size() && size < 400000) for (float[] line : regions.get(at++).outlines()) size += line.length * 4 + 4;
+            List<MapRegion> part = regions.subList(from, at);
+            parts.add(Msg.build(Msg.S_REGIONS, out -> {
+                out.writeBoolean(from == 0);
+                out.writeInt(part.size());
+                for (MapRegion region : part) region.write(out);
+            }));
+        } while (at < regions.size());
+        return parts;
     }
 
     public static MapPayload markers(@Nullable BlockPos home, List<Landmark> landmarks, List<Landmark> rumours, @Nullable BlockPos grave, PlayerMap.@Nullable Mooring mooring) {

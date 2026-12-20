@@ -21,6 +21,7 @@ import ol1v3.wayfarermap.data.ChunkKey;
 import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.Rumour;
+import ol1v3.wayfarermap.data.Stroke;
 import ol1v3.wayfarermap.net.MapPayload;
 import ol1v3.wayfarermap.net.Messages;
 import ol1v3.wayfarermap.net.Msg;
@@ -163,6 +164,7 @@ public final class LocalMap {
         LongArrayList seen = new LongArrayList(map.glimpses(dim).keySet());
         if (!seen.isEmpty()) ClientMap.handle(glimpses(seen));
         pins();
+        for (MapPayload part : Messages.ink(map.ink(dim), true)) ClientMap.handle(part);
     }
 
     private static MapPayload glimpses(LongArrayList keys) {
@@ -241,6 +243,15 @@ public final class LocalMap {
                 case Msg.C_CROSS_PIN -> map.crossPin(dim, in.readInt());
                 case Msg.C_EDIT_PIN -> map.editPin(dim, in.readInt(), in.readInt(), in.readInt(), in.readUTF());
                 case Msg.C_TRACK_PIN -> map.trackPin(in.readInt());
+                case Msg.C_DRAW -> {
+                    Stroke kept = map.draw(dim, Stroke.read(in));
+                    for (MapPayload part : Messages.ink(kept == null ? List.of() : List.of(kept), false)) ClientMap.handle(part);
+                    return;
+                }
+                case Msg.C_ERASE -> {
+                    map.erase(dim, in.readInt());
+                    return;
+                }
                 default -> {
                     return;
                 }
