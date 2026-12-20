@@ -1,0 +1,54 @@
+package ol1v3.wayfarermap.server;
+
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.LevelChunk;
+import ol1v3.wayfarermap.data.ChunkKey;
+import ol1v3.wayfarermap.data.ChunkSummary;
+import ol1v3.wayfarermap.data.ExploredArea;
+
+/** Reveals the land around a spot on a map, from the chunks that are loaded. The same on a server and on a client. */
+public final class Explorer {
+    private static final int REFRESH_TICKS = 20 * 60, REFRESH_HERE = 20 * 5;
+
+    public interface Listener {
+        void changed(long key, boolean isNew);
+    }
+
+    private Explorer() {
+    }
+
+    public static void explore(Level level, PlayerMap map, String dim, int px, int pz, int radius, Listener listener) {
+        ExploredArea area = map.area(dim);
+        Long2LongOpenHashMap sampled = map.sampled(dim);
+        long now = level.getGameTime();
+        int r = (radius >> 4) + 1, cx0 = px >> 4, cz0 = pz >> 4, budget = 48;
+        for (int dz = -r; dz <= r && budget > 0; dz++) {
+            for (int dx = -r; dx <= r && budget > 0; dx++) {
+                int cx = cx0 + dx, cz = cz0 + dz;
+                // the chunk counts when its nearest point is within the radius
+                int nx = Math.clamp(px, cx << 4, (cx << 4) + 15) - px;
+                int nz = Math.clamp(pz, cz << 4, (cz << 4) + 15) - pz;
+                if (nx * nx + nz * nz > radius * radius) continue;
+                long key = ChunkKey.of(cx, cz);
+                boolean known = area.chunks.containsKey(key);
+                if (known && sampled.containsKey(key)) {
+                    // once for everything around since the world was loaded, then only what is close by
+                    boolean close = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
+                    if (!close || now - sampled.get(key) < (dx == 0 && dz == 0 ? REFRESH_HERE : REFRESH_TICKS)) continue;
+                }
+                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                budget--;
+                ChunkSummary summary = ChunkSampler.sample(level, chunk);
+                sampled.put(key, now);
+                boolean changed = area.put(cx, cz, summary);
+                Portals.look(map, dim, chunk);
+                if (!changed && known) continue;
+                map.dirty = true;
+                map.glimpses(dim).remove(key);
+                listener.changed(key, !known);
+            }
+        }
+    }
+}

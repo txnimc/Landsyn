@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Drag a pin to move it; right-click it to rename it, remove it, or follow it on the game's locator bar (one pin at a time).
+- A list of all your places: find one by name and fly to it (F, or the button under the pins).
+- The coordinates under the cursor and how far away they are, small in the corner.
+- Treasure and explorer maps you carry are copied onto your map as rumours.
+- Nether portals are sketched on the map, and disappear from it when they are broken.
+- /mapAll for operators puts every generated chunk of a dimension, with its structures on the surface, on the map of everyone online.
+
 ## 0.3.2
 
 - The clouds on the way to the map are lighter, come and go more slowly, and are real layers that turn and fall away with the land.

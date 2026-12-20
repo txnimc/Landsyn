@@ -93,7 +93,7 @@ public final class MapExport {
     private static List<Stamp> stamps() {
         List<Stamp> list = new ArrayList<>();
         for (Landmark landmark : ClientMap.landmarks) {
-            boolean sketch = landmark.icon().startsWith("structure/");
+            boolean sketch = landmark.icon().startsWith("structure/") || landmark.icon().startsWith("sketch/");
             Identifier texture = MapScreen.landmarkTexture(landmark.icon(), false);
             if (texture != null) list.add(new Stamp(texture, landmark.x(), landmark.z(), sketch ? 56 : 32, false, landmark.label(), false));
         }

@@ -42,6 +42,7 @@ public final class Discoveries {
     static void tick(ServerPlayer player, PlayerMap map, String dim) {
         if (player.isSpectator() || !player.isAlive()) return;
         structures(player, map, dim);
+        TreasureMaps.look(player, map, dim);
         arrivals(player, map, dim);
         vehicle(player, map, dim);
         BlockPos grave = grave(player, map, dim);
@@ -58,8 +59,12 @@ public final class Discoveries {
 
     // ---- structures ----
 
-    private static String structureId(String structure, ChunkPos start) {
+    static String structureId(String structure, ChunkPos start) {
         return "structure:" + structure + "@" + start.x() + "," + start.z();
+    }
+
+    static Landmark structure(String key, String dim, ChunkPos start, BoundingBox box) {
+        return new Landmark(structureId(key, start), dim, (box.minX() + box.maxX()) / 2, (box.minZ() + box.maxZ()) / 2, "structure/" + key, "");
     }
 
     private static void structures(ServerPlayer player, PlayerMap map, String dim) {
@@ -76,9 +81,8 @@ public final class Discoveries {
             if (key == null) continue;
             String id = structureId(key.toString(), start.getChunkPos());
             if (map.landmarks.stream().anyMatch(l -> l.id().equals(id))) continue;
-            BoundingBox box = start.getBoundingBox();
             map.rumours.removeIf(r -> r.id().equals(id));
-            map.landmarks.add(new Landmark(id, dim, (box.minX() + box.maxX()) / 2, (box.minZ() + box.maxZ()) / 2, "structure/" + key, ""));
+            map.landmarks.add(structure(key.toString(), dim, start.getChunkPos(), start.getBoundingBox()));
             map.dirty = true;
         }
     }

@@ -15,12 +15,13 @@ import ol1v3.wayfarermap.data.ExploredArea;
 import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.Pin;
+import ol1v3.wayfarermap.data.PinType;
 import ol1v3.wayfarermap.data.Rumour;
 import org.jspecify.annotations.Nullable;
 
 /** Everything the server keeps for one player's map. */
 public final class PlayerMap {
-    private static final int VERSION = 3;
+    private static final int VERSION = 4;
 
     public final Map<String, ExploredArea> areas = new HashMap<>();
     public final Map<String, List<Pin>> pins = new HashMap<>();
@@ -34,6 +35,8 @@ public final class PlayerMap {
     public @Nullable Mooring mooring;
     public boolean visibleToOthers = true;
     public int nextPinId = 1;
+    /** The pin shown on the locator bar, 0 for none. */
+    public int trackedPin;
     public boolean dirty;
 
     /** Transient: game time each chunk was last sampled, per dimension, so nearby chunks are refreshed now and then. */
@@ -46,6 +49,51 @@ public final class PlayerMap {
 
     /** A boat or mount left behind; {@code kind} is boat or mount. */
     public record Mooring(String dimension, int x, int z, String kind, UUID entity) {
+    }
+
+    // ---- pins ----
+
+    public boolean addPin(String dim, int x, int z, int type, String label) {
+        if (pins(dim).size() >= 500) return false;
+        return pins(dim).add(new Pin(nextPinId++, x, z, PinType.of(type).ordinal(), clean(label), false)) && change();
+    }
+
+    public boolean removePin(String dim, int id) {
+        if (!pins(dim).removeIf(pin -> pin.id() == id)) return false;
+        if (trackedPin == id) trackedPin = 0;
+        return change();
+    }
+
+    public boolean crossPin(String dim, int id) {
+        pins(dim).replaceAll(pin -> pin.id() == id ? pin.withCrossed(!pin.crossed()) : pin);
+        return change();
+    }
+
+    /** Moves and renames. */
+    public boolean editPin(String dim, int id, int x, int z, String label) {
+        pins(dim).replaceAll(pin -> pin.id() == id ? new Pin(id, x, z, pin.type(), clean(label), pin.crossed()) : pin);
+        return change();
+    }
+
+    public boolean trackPin(int id) {
+        trackedPin = id;
+        return change();
+    }
+
+    private static String clean(String label) {
+        return label.length() > 40 ? label.substring(0, 40) : label;
+    }
+
+    private boolean change() {
+        dirty = true;
+        return true;
+    }
+
+    /** Adds a rumour unless the player already knows the place. */
+    public boolean addRumour(String id, String dimension, int x, int z, int sketchX, int sketchZ, String icon, String label) {
+        for (Rumour r : rumours) if (r.id().equals(id)) return false;
+        for (Landmark l : landmarks) if (l.id().equals(id)) return false;
+        return rumours.add(new Rumour(id, dimension, x, z, sketchX, sketchZ, icon, label)) && change();
     }
 
     public Long2IntOpenHashMap glimpses(String dimension) {
@@ -102,6 +150,7 @@ public final class PlayerMap {
             out.writeLong(mooring.entity.getMostSignificantBits());
             out.writeLong(mooring.entity.getLeastSignificantBits());
         }
+        out.writeInt(trackedPin);
     }
 
     /** Maps before version 3 saw the block under the surface: the dirt below the grass. Right until walked past again. */
@@ -142,6 +191,7 @@ public final class PlayerMap {
             if (in.readBoolean())
                 map.mooring = new Mooring(in.readUTF(), in.readInt(), in.readInt(), in.readUTF(), new UUID(in.readLong(), in.readLong()));
         }
+        if (version >= 4) map.trackedPin = in.readInt();
         return map;
     }
 }

@@ -211,6 +211,37 @@ public final class Checks implements CheckSet {
             return ol1v3.comparator.api.Checks.result(!MapExport.working() && files != null && files.length > 0, "pictures: " + java.util.Arrays.toString(files));
         });
 
+        // moves and renames the first pin, and follows it
+        ol1v3.comparator.api.Checks.register("pin_edit", () -> {
+            var pin = ClientMap.pins.getFirst();
+            ClientMap.send(Msg.build(Msg.C_EDIT_PIN, out -> {
+                out.writeInt(pin.id());
+                out.writeInt(pin.x() + 30);
+                out.writeInt(pin.z() + 20);
+                out.writeUTF("Moved Camp");
+            }));
+            ClientMap.send(Msg.build(Msg.C_TRACK_PIN, out -> out.writeInt(pin.id())));
+            return ol1v3.comparator.api.Checks.result(true, "asked to move " + pin);
+        });
+        ol1v3.comparator.api.Checks.register("pin_edited", () -> {
+            var pin = ClientMap.pins.stream().filter(p -> p.id() == ClientMap.tracked).findFirst().orElse(null);
+            boolean bar = Minecraft.getInstance().player.connection.getWaypointManager().hasWaypoints();
+            return ol1v3.comparator.api.Checks.result(pin != null && pin.label().equals("Moved Camp") && bar, "followed " + pin + ", on the locator bar " + bar);
+        });
+        // java map_list <least results> [words]: opens the list with words typed in
+        ol1v3.comparator.api.Checks.registerWithArgument("map_list", arg -> {
+            String[] p = arg.trim().split("\\s+", 2);
+            int found = ((MapScreen) Minecraft.getInstance().gui.screen()).debugOpen(p.length > 1 ? p[1] : "");
+            return ol1v3.comparator.api.Checks.result(found >= Integer.parseInt(p[0]), "found " + found);
+        });
+        ol1v3.comparator.api.Checks.register("map_menu", () -> ol1v3.comparator.api.Checks.result(((MapScreen) Minecraft.getInstance().gui.screen()).debugOpen(null) == 1, "menu open"));
+        // java map_place <part of an icon> <count>, among landmarks and rumours
+        ol1v3.comparator.api.Checks.registerWithArgument("map_place", arg -> {
+            String[] p = arg.trim().split("\\s+");
+            long n = ClientMap.landmarks.stream().filter(l -> l.icon().contains(p[0])).count(), heard = ClientMap.rumours.stream().filter(l -> l.icon().contains(p[0])).count();
+            return ol1v3.comparator.api.Checks.result(n + heard == Integer.parseInt(p[1]), p[0] + ": " + n + " known, " + heard + " heard of");
+        });
+
         ol1v3.comparator.api.Checks.register("map_painted", () -> ol1v3.comparator.api.Checks.result(RegionCache.pending() == 0,
             "regions still to paint: " + RegionCache.pending() + ", chunks " + ClientMap.CHUNKS.size()
                 + ", pins " + ClientMap.pins.size() + ", landmarks " + ClientMap.landmarks.size()));

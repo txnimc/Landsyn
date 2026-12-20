@@ -34,6 +34,8 @@ public final class ClientMap {
     public static int minY = -64;
     public static final Long2ObjectOpenHashMap<ChunkSummary> CHUNKS = new Long2ObjectOpenHashMap<>();
     public static List<Pin> pins = List.of();
+    /** The pin on the locator bar, 0 for none. */
+    public static int tracked;
     public static List<Landmark> landmarks = List.of();
     public static List<OtherPlayer> players = List.of();
     /** Land only seen from afar (bit 31 marks an entry, the rest is the server's Glimpses.pack). */
@@ -67,6 +69,8 @@ public final class ClientMap {
         grave = mooring = null;
         PINGS.clear();
         pins = List.of();
+        tracked = 0;
+        TrackedPin.clear();
         landmarks = List.of();
         players = List.of();
         homeX = homeZ = null;
@@ -124,6 +128,7 @@ public final class ClientMap {
                     List<Pin> list = new ArrayList<>(count);
                     for (int i = 0; i < count; i++) list.add(Pin.read(in));
                     pins = list;
+                    tracked = in.readInt();
                 }
                 case Msg.S_MARKERS -> {
                     if (in.readBoolean()) {

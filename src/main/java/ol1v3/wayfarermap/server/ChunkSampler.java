@@ -66,7 +66,8 @@ public final class ChunkSampler {
 
         int midX = baseX + 8, midZ = baseZ + 8;
         int surfaceY = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, 8, 8);
-        Holder<Biome> biome = level.getBiome(pos.set(midX, surfaceY, midZ));
+        // from the chunk itself: it may be one read from the files, on another thread
+        Holder<Biome> biome = chunk.getBiome(midX, surfaceY, midZ);
         String biomeId = biome.unwrapKey().map(key -> key.identifier().toString()).orElse("minecraft:plains");
         return new ChunkSummary(biomeId, data);
     }

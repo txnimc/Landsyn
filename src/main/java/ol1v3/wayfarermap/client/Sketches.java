@@ -48,7 +48,11 @@ public final class Sketches {
     /** The sketch of a structure, finished or in rough pencil; null when it is not to be shown. */
     public static @Nullable Identifier of(String structure, boolean rough) {
         String name = NAMES.getOrDefault(structure, "ruin");
-        if (name.equals("none")) return null;
+        return name.equals("none") ? null : named(name, rough);
+    }
+
+    /** A sketch by its own name, finished or in rough pencil. */
+    public static Identifier named(String name, boolean rough) {
         Identifier ink = sketch(name);
         if (!rough) return ink;
         return ROUGH.computeIfAbsent(name, n -> {

@@ -199,10 +199,46 @@ def strike():
     save(img, "strike")
 
 
+def place_list():
+    img, d = canvas()
+    for y in (64, 128, 192):
+        d.ellipse((34, y - 17, 68, y + 17), fill=W)
+        d.rounded_rectangle((90, y - 12, 224, y + 12), radius=10, fill=W)
+    save(img, "list")
+
+
+# the pins on the game's locator bar, 9 by 9 like its own dots: # white, . dark edge
+BAR = {
+    "dot": ("", "  .....", " .#####.", " .#...#.", " .#.#.#.", " .#...#.", " .#####.", "  .....", ""),
+    "fire": ("    .", "   .#.", "  .##.", " .####.", " .#####.", " .##.##.", " .#...#.", "  .###.", "   ..."),
+    "house": ("    .", "   .#.", "  .###.", " .#####.", ".#######.", " .#####.", " .##.##.", " .##.##.", "  .. .."),
+    "cave": ("", "  .....", " .#####.", ".#######.", ".##...##.", ".#.....#.", ".#.....#.", ".#.....#.", " .     ."),
+    "cross": (" .     .", ".#.   .#.", ".##. .##.", " .##.##.", "  .###.", " .##.##.", ".##. .##.", ".#.   .#.", " .     ."),
+    "star": ("    .", "   .#.", "...###...", ".#######.", " .#####.", " .#####.", ".##...##.", ".#.   .#.", " .     ."),
+    "note": ("      ..", "     .##.", "    .###.", "   .###.", "  .###.", " .###.", " .##.", ".#..", " ."),
+}
+
+
+def bar_pins():
+    assets = os.path.join(OUT, "..", "..", "..")
+    for folder in ("textures/gui/sprites/hud/locator_bar_dot", "waypoint_style"):
+        os.makedirs(os.path.join(assets, folder), exist_ok=True)
+    for name, rows in BAR.items():
+        img = Image.new("RGBA", (9, 9), CLEAR)
+        for y, row in enumerate(rows):
+            for x, c in enumerate(row):
+                if c != " ":
+                    img.putpixel((x, y), W if c == "#" else (30, 20, 14, 255))
+        img.save(os.path.join(assets, "textures/gui/sprites/hud/locator_bar_dot", "pin_" + name + ".png"))
+        with open(os.path.join(assets, "waypoint_style", "pin_" + name + ".json"), "w", newline="\n") as f:
+            f.write('{\n  "sprites": ["wayfarer_map:pin_' + name + '"]\n}\n')
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     dot(); fire(); house(); cave(); cross(); star()
     arrow("player"); arrow("other_player", hollow=True)
     bed(); boss(); ruin(); portal()
     grave(); boat(); mount(); quill(); strike()
+    place_list(); bar_pins()
     print("icons written to", os.path.normpath(OUT))

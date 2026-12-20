@@ -1,0 +1,52 @@
+# Pins moved, renamed and followed, the list of places, treasure maps, a nether portal, and mapAll (any world).
+
+cmd time set 6000
+cmd weather clear
+[>=1.21.11] cmd gamerule advance_time false
+cmd gamemode creative @a
+java map_server_ready
+cmd item replace entity @a hotbar.0 with air
+cmd tp @a 8 200 8
+wait 40
+cmd fill 4 198 4 7 202 4 obsidian
+cmd fill 5 199 4 6 201 4 nether_portal[axis=x]
+cmd give @a filled_map[map_decorations={"+":{type:"minecraft:red_x",x:300.0d,z:-200.0d,rotation:180.0f}}]
+cmd give @a filled_map[map_decorations={"+":{type:"minecraft:jungle_temple",x:-320.0d,z:160.0d,rotation:180.0f}}]
+wait 160
+java map_place nether_portal 1
+java map_place sketch/treasure 1
+java map_place jungle_pyramid 1
+java add_test_markers
+wait 20
+java pin_edit
+wait 10
+java pin_edited
+look 90 10
+wait 10
+shot locator_bar
+cmd mapAll
+wait 600
+logged map_all_done /Mapped \d+ chunks of minecraft:overworld/
+java open_map 0 0 1.5
+wait 160
+java map_painted
+shot places_map
+java map_list 8
+wait 10
+shot places_list
+java map_list 1 camp
+wait 10
+shot places_find
+close
+java open_map 0 0 1.5
+wait 5
+java map_menu
+wait 5
+shot places_menu
+java open_map 0 0 5
+wait 160
+shot places_far
+close
+cmd fill 5 199 4 6 201 4 air
+wait 130
+java map_place nether_portal 0

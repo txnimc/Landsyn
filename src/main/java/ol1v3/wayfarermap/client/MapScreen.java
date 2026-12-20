@@ -67,6 +67,26 @@ public class MapScreen extends Screen {
     private double dragLength;
     private EditBox nameBox;
     private int pendingX, pendingZ;
+    /** The pin being renamed in the name box; null while it names a new one. */
+    private @Nullable Pin renaming;
+    /** The pin under the pressed button, and where it has been dragged to. */
+    private @Nullable Pin held;
+    private boolean carrying;
+    private double carriedX, carriedZ;
+    /** The small menu at a pin. */
+    private @Nullable Pin menuPin;
+    private int menuX, menuY;
+    private static final String[] MENU = {"rename", "track", "remove"};
+    private static final int ROW = 14, LIST_WIDTH = 168;
+    /** The list of places, open while its search box is there. */
+    private @Nullable EditBox findBox;
+    private int listScroll;
+    /** Opened on the next tick, so the key's own letter does not land in the box. */
+    private boolean findNext;
+    private double flyX, flyZ, flyFromX, flyFromZ;
+    private float flyZoom;
+    private long flyAt;
+    private boolean flying;
 
     public MapScreen() {
         super(Component.translatable("wayfarer_map.title"));
@@ -113,6 +133,9 @@ public class MapScreen extends Screen {
 
     private void goDown() {
         cancelPin();
+        closeList();
+        menuPin = null;
+        flying = false;
         closing = true;
         opening = false;
         Dive.down(view, centerX, centerZ);
@@ -134,6 +157,10 @@ public class MapScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+        if (findNext) {
+            findNext = false;
+            toggleList();
+        }
         var player = Minecraft.getInstance().player;
         if (player == null || player.hurtTime <= 0 || !Dive.running()) return;
         // something bites: no time for scenery
@@ -230,7 +257,8 @@ public class MapScreen extends Screen {
         } else {
             ui = 1;
             alpha = 1;
-            if (view != zoom) {
+            if (flying) fly(now);
+            else if (view != zoom) {
                 // towards the wanted zoom, keeping the spot under the cursor where it is
                 eye = look();
                 float h = eye.rise(0);
@@ -246,6 +274,31 @@ public class MapScreen extends Screen {
         float here = RegionCache.ground(centerX, centerZ);
         ground += (here - ground) * (1 - (float) Math.exp(-seconds * 6));
         eye = look();
+    }
+
+    /** Over to a spot: off slowly, there slowly, and a little higher up on a long way. */
+    private void flyTo(double x, double z) {
+        flying = true;
+        flyAt = System.nanoTime();
+        flyFromX = centerX;
+        flyFromZ = centerZ;
+        flyX = x;
+        flyZ = z;
+        zoom = flyZoom = Math.clamp(zoom, MIN_ZOOM, 3f);
+    }
+
+    private void fly(long now) {
+        double way = Math.hypot(flyX - flyFromX, flyZ - flyFromZ);
+        float ms = (float) Math.clamp(450 + way * 0.25, 450, 1100);
+        float t = Math.clamp((now - flyAt) / 1_000_000f / ms, 0f, 1f), s = t * t * t * (t * (t * 6 - 15) + 10);
+        centerX = flyFromX + (flyX - flyFromX) * s;
+        centerZ = flyFromZ + (flyZ - flyFromZ) * s;
+        float higher = (float) Math.clamp(way / (width * flyZoom) * 0.5, 0, 1.5);
+        view = Math.min(MAX_ZOOM, flyZoom * (1 + higher * Mth.square(Mth.sin(t * Mth.PI))));
+        if (t >= 1) {
+            flying = false;
+            view = zoom;
+        }
     }
 
     private static int faded(int argb, float by) {
@@ -422,16 +475,17 @@ public class MapScreen extends Screen {
             if (texture == null) continue;
             float x = screenX(rumour.x(), rumour.z()), y = screenY(rumour.x(), rumour.z());
             int size = sketchSize() + 2;
-            boolean drawn = rumour.icon().startsWith("structure/");
+            boolean drawn = sketched(rumour);
             drawing(g, texture, x, y, size, drawn ? 0xF0FFFFFF : 0xB04A4038, 0);
-            ink(g, rumour.label().isEmpty() ? "?" : rumour.label() + "?", x, y + size * 0.5f + 5, 0.22f, 0xD04A4038);
+            if (!rumour.icon().equals("sketch/treasure"))
+                ink(g, rumour.label().isEmpty() ? "?" : rumour.label() + "?", x, y + size * 0.5f + 5, 0.22f, 0xD04A4038);
         }
         if (ClientMap.homeX != null) icon(g, "bed", ClientMap.homeX + 0.5, ClientMap.homeZ + 0.5, 12, 0xFFFFFFFF, 0);
         for (Landmark landmark : ClientMap.landmarks) {
             Identifier texture = landmarkTexture(landmark.icon(), false);
             if (texture == null) continue;
             float x = screenX(landmark.x() + 0.5, landmark.z() + 0.5), y = screenY(landmark.x() + 0.5, landmark.z() + 0.5);
-            if (landmark.icon().startsWith("structure/")) {
+            if (sketched(landmark)) {
                 int size = sketchSize();
                 drawing(g, texture, x, y - size * 0.35f * eye.relief(), size, 0xFFFFFFFF, 0);
                 if (!landmark.label().isEmpty()) label(g, Component.literal(landmark.label()), x, y + size / 2f);
@@ -441,8 +495,12 @@ public class MapScreen extends Screen {
             }
         }
         for (Pin pin : ClientMap.pins) {
-            float x = screenX(pin.x() + 0.5, pin.z() + 0.5), y = screenY(pin.x() + 0.5, pin.z() + 0.5);
+            if (renaming != null && renaming.id() == pin.id() && PinType.of(pin.type()) == PinType.NOTE) continue;
+            boolean carried = carrying && held != null && held.id() == pin.id();
+            double wx = carried ? carriedX : pin.x() + 0.5, wz = carried ? carriedZ : pin.z() + 0.5;
+            float x = screenX(wx, wz), y = screenY(wx, wz) - (carried ? 2 : 0);
             if (!onScreen(x, y, 150)) continue;
+            if (pin.id() == ClientMap.tracked) mark(g, noises, pose, x, y, 17, 17, 2, 7, fade(0xC0FFD27A));
             if (PinType.of(pin.type()) == PinType.NOTE) {
                 float w = ink(g, pin.label(), x, y, noteScale(), pin.crossed() ? faded(INK, 0.6f) : INK);
                 if (pin.crossed()) {
@@ -488,6 +546,10 @@ public class MapScreen extends Screen {
             if (player != null && !ping.name().equals(player.getGameProfile().name()))
                 label(g, Component.literal(ping.name()), x, y + 7);
         }
+    }
+
+    private static boolean sketched(Landmark landmark) {
+        return landmark.icon().startsWith("structure/") || landmark.icon().startsWith("sketch/");
     }
 
     private int sketchSize() {
@@ -540,6 +602,11 @@ public class MapScreen extends Screen {
         double[] at = world(mx, my);
         Component biome = biomeName(at[0], at[1]);
         if (biome != null) g.text(font, biome, width - 10 - font.width(biome), 9, fadeUi(TEXT), true);
+        // where that is, and how far off
+        if (ClientMap.mappable) {
+            Component spot = Component.translatable("wayfarer_map.spot", (int) Math.floor(at[0]), (int) Math.floor(at[1]), Math.round(Math.hypot(at[0] - playerX(), at[1] - playerZ())));
+            small(g, spot, width - 10 - font.width(spot) * 0.75f, 20);
+        }
 
         if (!ClientMap.mappable) centered(g, Component.translatable("wayfarer_map.unmappable"), height / 2f);
         else if (!ClientMap.serverHasMod) centered(g, Component.translatable("wayfarer_map.no_server"), height / 2f);
@@ -557,8 +624,15 @@ public class MapScreen extends Screen {
             g.blit(GuiPipeline.TEXTURED, pinTexture(types[i]), px, y, 0, 0, 14, 14, 64, 64, 64, 64, fadeUi(color));
         }
 
+        int ly = listButtonY();
+        boolean overList = overListButton(mx, my);
+        if (findBox != null) g.fill(width - 27, ly - 3, width - 7, ly + 17, fadeUi(0x55000000));
+        g.blit(GuiPipeline.TEXTURED, icon("list"), width - 23, ly + 1, 0, 0, 14, 14, 64, 64, 64, 64, fadeUi(0x60000000));
+        g.blit(GuiPipeline.TEXTURED, icon("list"), width - 24, ly, 0, 0, 14, 14, 64, 64, 64, 64, fadeUi(findBox != null ? 0xFFFFFFFF : overList ? 0xEEFFFFFF : 0xAAFFFFFF));
+        if (findBox != null) drawList(g, mx, my);
+
         // hints, bottom left
-        String[] hints = {"export", "ping", "remove", "cross", "add"};
+        String[] hints = {"export", "find", "ping", "menu", "move", "cross", "add"};
         for (int i = 0; i < hints.length; i++)
             small(g, Component.translatable("wayfarer_map.hint." + hints[i]), 10, height - 11 - i * 9);
         Component saved = MapExport.message();
@@ -574,8 +648,131 @@ public class MapScreen extends Screen {
             g.text(font, text, bx + 14, by + 1, fadeUi(TEXT), true);
         }
 
-        if (nameBox != null && PinType.of(selectedPin) != PinType.NOTE)
+        if (menuPin != null) drawMenu(g, mx, my);
+        if (nameBox != null && renaming == null && PinType.of(selectedPin) != PinType.NOTE)
             iconAt(g, pinTexture(PinType.of(selectedPin)), screenX(pendingX + 0.5, pendingZ + 0.5), screenY(pendingX + 0.5, pendingZ + 0.5), 11, 0xFFFFFFFF, 0);
+    }
+
+    private int menuWidth() {
+        int w = 0;
+        for (String row : MENU) w = Math.max(w, font.width(menuText(row)));
+        return w + 12;
+    }
+
+    private Component menuText(String row) {
+        boolean stop = row.equals("track") && menuPin != null && menuPin.id() == ClientMap.tracked;
+        return Component.translatable("wayfarer_map.menu." + (stop ? "untrack" : row));
+    }
+
+    private void openMenu(Pin pin, double mx, double my) {
+        menuPin = pin;
+        menuX = Math.clamp((int) mx + 2, 4, Math.max(4, width - menuWidth() - 4));
+        menuY = Math.clamp((int) my + 2, 4, Math.max(4, height - MENU.length * ROW - 4));
+    }
+
+    private void drawMenu(GuiGraphicsExtractor g, int mx, int my) {
+        int w = menuWidth();
+        g.fill(menuX, menuY, menuX + w, menuY + MENU.length * ROW, fadeUi(0xC0281C12));
+        for (int i = 0; i < MENU.length; i++) {
+            int y = menuY + i * ROW;
+            boolean over = mx >= menuX && mx < menuX + w && my >= y && my < y + ROW;
+            if (over) g.fill(menuX, y, menuX + w, y + ROW, fadeUi(0x40F2EBDD));
+            g.text(font, menuText(MENU[i]), menuX + 6, y + 3, fadeUi(over ? 0xFFFFFFFF : TEXT), true);
+        }
+    }
+
+    /** True when the click was on the menu. */
+    private boolean clickMenu(double mx, double my) {
+        Pin pin = menuPin;
+        menuPin = null;
+        if (pin == null || mx < menuX || mx >= menuX + menuWidth() || my < menuY || my >= menuY + MENU.length * ROW) return false;
+        switch (MENU[(int) (my - menuY) / ROW]) {
+            case "rename" -> rename(pin);
+            case "track" -> {
+                int id = pin.id() == ClientMap.tracked ? 0 : pin.id();
+                ClientMap.send(Msg.build(Msg.C_TRACK_PIN, out -> out.writeInt(id)));
+                MapSounds.quill();
+            }
+            default -> {
+                ClientMap.send(Msg.build(Msg.C_REMOVE_PIN, out -> out.writeInt(pin.id())));
+                MapSounds.strike();
+            }
+        }
+        return true;
+    }
+
+    // ---- the list of places ----
+
+    private int listButtonY() {
+        return 34 + PinType.values().length * 20 + 8;
+    }
+
+    private boolean overListButton(double mx, double my) {
+        int y = listButtonY();
+        return mx >= width - 27 && mx < width - 7 && my >= y - 3 && my < y + 17;
+    }
+
+    private int listX() {
+        return width - 34 - LIST_WIDTH;
+    }
+
+    private int listRows(int places) {
+        return Math.min(places, Math.max(1, (height - 34 - 18 - 24) / ROW));
+    }
+
+    private void toggleList() {
+        if (findBox != null) {
+            closeList();
+            return;
+        }
+        Component hint = Component.translatable("wayfarer_map.find");
+        findBox = new EditBox(font, listX() + 6, 38, LIST_WIDTH - 12, 12, hint);
+        findBox.setBordered(false);
+        findBox.setMaxLength(40);
+        findBox.setHint(hint);
+        findBox.setResponder(text -> listScroll = 0);
+        listScroll = 0;
+        addRenderableWidget(findBox);
+        setFocused(findBox);
+        MapSounds.quill();
+    }
+
+    private void closeList() {
+        if (findBox != null) removeWidget(findBox);
+        findBox = null;
+    }
+
+    private List<Places.Place> places() {
+        return findBox == null ? List.of() : Places.find(findBox.getValue(), playerX(), playerZ());
+    }
+
+    private int listRow(double mx, double my, int rows) {
+        if (mx < listX() || mx >= listX() + LIST_WIDTH || my < 51 || my >= 51 + rows * ROW) return -1;
+        return (int) (my - 51) / ROW + listScroll;
+    }
+
+    private void drawList(GuiGraphicsExtractor g, int mx, int my) {
+        List<Places.Place> places = places();
+        int rows = listRows(places.size()), x = listX(), over = listRow(mx, my, rows);
+        listScroll = Math.clamp(listScroll, 0, places.size() - rows);
+        g.fill(x, 34, x + LIST_WIDTH, 52 + Math.max(1, rows) * ROW, fadeUi(0xC0281C12));
+        g.fill(x + 5, 48, x + LIST_WIDTH - 5, 49, fadeUi(0x70F2EBDD));
+        if (places.isEmpty()) g.text(font, Component.translatable("wayfarer_map.find.nothing"), x + 6, 54, fadeUi(TEXT_DIM), true);
+        for (int i = 0; i < rows; i++) {
+            Places.Place place = places.get(i + listScroll);
+            int y = 51 + i * ROW;
+            if (over == i + listScroll) g.fill(x, y, x + LIST_WIDTH, y + ROW, fadeUi(0x40F2EBDD));
+            int tint = place.crossed() ? 0x90FFFFFF : 0xFFFFFFFF;
+            if (place.ink()) g.fill(x + 3, y + 1, x + 15, y + 13, fadeUi(0xFFE0CDA8));
+            g.blit(GuiPipeline.TEXTURED, place.icon(), x + 4, y + 2, 0, 0, 10, 10, 64, 64, 64, 64, fadeUi(tint));
+            String far = Long.toString(Math.round(place.distance(playerX(), playerZ())));
+            int farX = x + LIST_WIDTH - 5 - font.width(far);
+            g.text(font, far, farX, y + 3, fadeUi(TEXT_DIM), true);
+            String name = place.name();
+            if (font.width(name) > farX - x - 24) name = font.plainSubstrByWidth(name, farX - x - 30) + "...";
+            int color = place.pin() != 0 && place.pin() == ClientMap.tracked ? 0xFFFFD27A : place.crossed() ? TEXT_DIM : TEXT;
+            g.text(font, name, x + 19, y + 3, fadeUi(color), true);
+        }
     }
 
     /** A compass rose and a scale, in ink, top left. The scale only means something while the map lies flat. */
@@ -630,6 +827,7 @@ public class MapScreen extends Screen {
 
     /** The picture for a landmark's icon; null for a structure that is not to be drawn. */
     static @Nullable Identifier landmarkTexture(String icon, boolean rough) {
+        if (icon.startsWith("sketch/")) return Sketches.named(icon.substring("sketch/".length()), rough);
         if (icon.startsWith("structure/")) return Sketches.of(icon.substring("structure/".length()), rough);
         Identifier id = Identifier.tryParse(icon);
         if (id == null) return icon("boss");
@@ -648,8 +846,32 @@ public class MapScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (Dive.running()) return true;
         if (nameBox != null && nameBox.isMouseOver(event.x(), event.y())) return super.mouseClicked(event, doubleClick);
+        if (findBox != null && findBox.isMouseOver(event.x(), event.y())) return super.mouseClicked(event, doubleClick);
         double mx = event.x(), my = event.y();
         dragLength = 0;
+        held = null;
+        carrying = false;
+        flying = false;
+        if (menuPin != null) {
+            clickMenu(mx, my);
+            dragLength = 100;
+            return true;
+        }
+        if (overListButton(mx, my)) {
+            toggleList();
+            dragLength = 100;
+            return true;
+        }
+        if (findBox != null) {
+            List<Places.Place> places = places();
+            int row = listRow(mx, my, listRows(places.size()));
+            if (row >= 0) {
+                if (row < places.size()) flyTo(places.get(row).x(), places.get(row).z());
+                dragLength = 100;
+                return true;
+            }
+            setFocused(null);
+        }
 
         for (int i = 0; i < PinType.values().length; i++) {
             if (!overPinType(i, mx, my)) continue;
@@ -673,8 +895,10 @@ public class MapScreen extends Screen {
         if (!ClientMap.serverHasMod || !ClientMap.mappable) return true;
         Pin hit = pinAt(mx, my);
         if (event.isRightMouse() && hit != null) {
-            ClientMap.send(Msg.build(Msg.C_REMOVE_PIN, out -> out.writeInt(hit.id())));
-            MapSounds.strike();
+            openMenu(hit, mx, my);
+            dragLength = 100;
+        } else if (event.isLeftMouse() && hit != null) {
+            held = hit;
         } else if (event.isLeftMouse() && doubleClick && hit == null) {
             double[] at = world(mx, my);
             startPin((int) Math.floor(at[0]), (int) Math.floor(at[1]));
@@ -686,6 +910,13 @@ public class MapScreen extends Screen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         if (Dive.running()) return true;
+        Pin moved = carrying ? held : null;
+        held = null;
+        carrying = false;
+        if (moved != null) {
+            edit(moved, (int) Math.floor(carriedX), (int) Math.floor(carriedZ), moved.label());
+            return true;
+        }
         if (dragLength < 3 && nameBox == null && ClientMap.serverHasMod && ClientMap.mappable) {
             if (event.isMiddleMouse()) {
                 double[] at = world(event.x(), event.y());
@@ -725,10 +956,34 @@ public class MapScreen extends Screen {
         return best;
     }
 
+    /** Moves or renames a pin, here at once and then wherever the map is kept. */
+    private static void edit(Pin pin, int x, int z, String label) {
+        List<Pin> pins = new ArrayList<>(ClientMap.pins);
+        pins.replaceAll(p -> p.id() == pin.id() ? new Pin(p.id(), x, z, p.type(), label, p.crossed()) : p);
+        ClientMap.pins = pins;
+        ClientMap.send(Msg.build(Msg.C_EDIT_PIN, out -> {
+            out.writeInt(pin.id());
+            out.writeInt(x);
+            out.writeInt(z);
+            out.writeUTF(label);
+        }));
+        MapSounds.quill();
+    }
+
+    private void rename(Pin pin) {
+        renaming = pin;
+        openNameBox(pin.x(), pin.z(), PinType.of(pin.type()) == PinType.NOTE);
+        nameBox.setValue(pin.label());
+    }
+
     private void startPin(int x, int z) {
+        renaming = null;
+        openNameBox(x, z, PinType.of(selectedPin) == PinType.NOTE);
+    }
+
+    private void openNameBox(int x, int z, boolean note) {
         pendingX = x;
         pendingZ = z;
-        boolean note = PinType.of(selectedPin) == PinType.NOTE;
         Component hint = Component.translatable(note ? "wayfarer_map.note" : "wayfarer_map.pin_name");
         int bx = Math.round(screenX(x + 0.5, z + 0.5)) - 50, by = Math.round(screenY(x + 0.5, z + 0.5)) + (note ? -7 : 9);
         nameBox = new EditBox(font, Math.clamp(bx, 4, width - 104), Math.clamp(by, 4, height - 18), 100, 14, hint);
@@ -742,7 +997,12 @@ public class MapScreen extends Screen {
         if (nameBox == null) return;
         String label = nameBox.getValue().trim();
         int x = pendingX, z = pendingZ, type = selectedPin;
+        Pin old = renaming;
         cancelPin();
+        if (old != null) {
+            if (!label.equals(old.label()) && !(label.isEmpty() && PinType.of(old.type()) == PinType.NOTE)) edit(old, old.x(), old.z(), label);
+            return;
+        }
         if (label.isEmpty() && PinType.of(type) == PinType.NOTE) return;
         ClientMap.send(Msg.build(Msg.C_ADD_PIN, out -> {
             out.writeInt(x);
@@ -756,6 +1016,7 @@ public class MapScreen extends Screen {
     private void cancelPin() {
         if (nameBox != null) removeWidget(nameBox);
         nameBox = null;
+        renaming = null;
     }
 
     @Override
@@ -765,6 +1026,14 @@ public class MapScreen extends Screen {
         if (!event.isLeftMouse() && !event.isMiddleMouse()) return super.mouseDragged(event, dx, dy);
         dragLength += Math.abs(dx) + Math.abs(dy);
         if (dragLength < 3) return true;
+        if (held != null && event.isLeftMouse()) {
+            carrying = true;
+            double[] to = world(event.x(), event.y());
+            carriedX = to[0];
+            carriedZ = to[1];
+            return true;
+        }
+        if (dragLength >= 100 && findBox != null && event.x() >= listX() && event.y() >= 34) return true;
         arrive();
         zoom = view;
         // the ground follows the hand, also where it lies tilted
@@ -780,7 +1049,16 @@ public class MapScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
         if (scrollY == 0 || Dive.running()) return false;
+        if (findBox != null) {
+            int count = places().size(), rows = listRows(count);
+            if (mx >= listX() && mx < listX() + LIST_WIDTH && my >= 34 && my < 52 + rows * ROW) {
+                listScroll = Math.clamp(listScroll - (int) Math.signum(scrollY) * 2, 0, count - rows);
+                return true;
+            }
+        }
         opening = false;
+        flying = false;
+        menuPin = null;
         if (scrollY > 0 && zoom <= MIN_ZOOM) {
             // as close as paper gets: on into the world, if that is where you are looking
             if (view <= MIN_ZOOM * 1.15f && Dive.possible() && onScreen(screenX(playerX(), playerZ()), screenY(playerX(), playerZ()), width * 0.25)) goDown();
@@ -806,6 +1084,24 @@ public class MapScreen extends Screen {
             }
             return super.keyPressed(event);
         }
+        if (findBox != null) {
+            if (event.key() == InputConstants.KEY_ESCAPE) {
+                closeList();
+                return true;
+            }
+            if (findBox.isFocused()) {
+                if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
+                    List<Places.Place> places = places();
+                    if (!places.isEmpty()) flyTo(places.getFirst().x(), places.getFirst().z());
+                    return true;
+                }
+                return super.keyPressed(event);
+            }
+        }
+        if (menuPin != null && event.key() == InputConstants.KEY_ESCAPE) {
+            menuPin = null;
+            return true;
+        }
         if (MapKey.KEY.matches(event)) {
             if (Dive.running()) turnBack();
             else onClose();
@@ -813,8 +1109,11 @@ public class MapScreen extends Screen {
         }
         if (Dive.running()) return super.keyPressed(event);
         if (event.key() == InputConstants.KEY_SPACE) {
-            centerX = playerX();
-            centerZ = playerZ();
+            flyTo(playerX(), playerZ());
+            return true;
+        }
+        if (event.key() == InputConstants.KEY_F) {
+            if (ClientMap.mappable) findNext = true;
             return true;
         }
         if (event.key() == InputConstants.KEY_P) {
@@ -830,6 +1129,18 @@ public class MapScreen extends Screen {
         this.centerX = x;
         this.centerZ = z;
         this.zoom = view = Math.clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+    }
+
+    /** For the playtest: the list of places with words typed in, or the menu of the first pin. */
+    public int debugOpen(@Nullable String words) {
+        if (words == null) {
+            Pin pin = ClientMap.pins.getFirst();
+            openMenu(pin, screenX(pin.x(), pin.z()), screenY(pin.x(), pin.z()));
+            return 1;
+        }
+        if (findBox == null) toggleList();
+        findBox.setValue(words);
+        return places().size();
     }
 
     public List<String> debugState() {

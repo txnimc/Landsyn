@@ -14,6 +14,7 @@ public final class MapKey {
     }
 
     public static void tick(Minecraft minecraft) {
+        TrackedPin.tick(minecraft);
         // the land around is kept painted, so it is there when the map opens
         if (minecraft.player != null && minecraft.gui.screen() == null && ClientMap.serverHasMod && ClientMap.mappable && minecraft.player.tickCount % 40 == 0)
             RegionCache.prepare(minecraft.player.getX(), minecraft.player.getZ());

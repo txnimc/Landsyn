@@ -1,7 +1,6 @@
 package ol1v3.wayfarermap.server;
 
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -15,7 +14,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.zip.GZIPInputStream;
@@ -35,10 +33,9 @@ import ol1v3.wayfarermap.data.ChunkKey;
 import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.ExploredArea;
 import ol1v3.wayfarermap.data.Landmark;
-import ol1v3.wayfarermap.data.Pin;
-import ol1v3.wayfarermap.data.PinType;
 import ol1v3.wayfarermap.data.Rumour;
 import ol1v3.wayfarermap.net.MapPayload;
+import ol1v3.wayfarermap.net.Messages;
 import ol1v3.wayfarermap.net.Msg;
 
 /**
@@ -46,9 +43,7 @@ import ol1v3.wayfarermap.net.Msg;
  * keeps the clients that have the mod up to date. Everything runs on the server thread.
  */
 public final class ServerMaps {
-    private static final int CHUNKS_PER_PACKET = 1500;
     private static final int SAMPLE_INTERVAL = 10;
-    private static final int REFRESH_TICKS = 20 * 60;
 
     private static final Map<UUID, PlayerMap> MAPS = new HashMap<>();
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
@@ -82,6 +77,7 @@ public final class ServerMaps {
         MAPS.clear();
         SESSIONS.clear();
         CartographyTables.clear();
+        MapAll.stop();
         server = null;
     }
 
@@ -109,6 +105,7 @@ public final class ServerMaps {
     public static void tick(MinecraftServer s) {
         if (server != s) server = s;
         tick++;
+        MapAll.tick();
         for (ServerPlayer player : s.getPlayerList().getPlayers()) {
             if ((tick + player.getId()) % SAMPLE_INTERVAL == 0) {
                 explore(player);
@@ -133,43 +130,38 @@ public final class ServerMaps {
         if (level.dimensionType().hasCeiling()) return;
         PlayerMap map = map(player);
         String dim = dimension(player);
-        ExploredArea area = map.area(dim);
-        Long2LongOpenHashMap sampled = map.sampled(dim);
         Session session = SESSIONS.get(player.getUUID());
-        long now = level.getGameTime();
+        Session synced = session != null && dim.equals(session.dimension) ? session : null;
         boolean sailing = player.getVehicle() instanceof AbstractBoat;
-        int radius = sailing ? MapConfig.revealRadiusSailing : MapConfig.revealRadius;
-        int px = player.getBlockX(), pz = player.getBlockZ();
-        int r = (radius >> 4) + 1;
-        int cx0 = px >> 4, cz0 = pz >> 4;
-        int budget = 48;
-        for (int dz = -r; dz <= r && budget > 0; dz++) {
-            for (int dx = -r; dx <= r && budget > 0; dx++) {
-                int cx = cx0 + dx, cz = cz0 + dz;
-                // the chunk counts when its nearest point is within the radius
-                int nx = Math.clamp(px, cx << 4, (cx << 4) + 15) - px;
-                int nz = Math.clamp(pz, cz << 4, (cz << 4) + 15) - pz;
-                if (nx * nx + nz * nz > radius * radius) continue;
-                long key = ChunkKey.of(cx, cz);
-                boolean known = area.chunks.containsKey(key);
-                if (known) {
-                    // once for everything around since the world was loaded, then only what is close by
-                    boolean close = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
-                    if (sampled.containsKey(key) && (!close || now - sampled.get(key) < REFRESH_TICKS)) continue;
-                }
-                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-                if (chunk == null) continue;
-                budget--;
-                ChunkSummary summary = ChunkSampler.sample(level, chunk);
-                sampled.put(key, now);
-                boolean changed = area.put(cx, cz, summary);
-                if (!known && session != null && dim.equals(session.dimension)) session.surroundings.explored(area, cx, cz);
-                if (changed) {
-                    map.dirty = true;
-                    map.glimpses(dim).remove(key);
-                    if (session != null && dim.equals(session.dimension)) session.outgoing.enqueue(key);
-                }
+        Explorer.explore(level, map, dim, player.getBlockX(), player.getBlockZ(), sailing ? MapConfig.revealRadiusSailing : MapConfig.revealRadius, (key, isNew) -> {
+            if (synced == null) return;
+            synced.outgoing.enqueue(key);
+            if (isNew) synced.surroundings.explored(map.area(dim), ChunkKey.x(key), ChunkKey.z(key));
+        });
+    }
+
+    /** Puts a chunk and its structures on everyone's map at once (see {@link MapAll}). */
+    static void learnAll(ServerLevel level, String dim, LevelChunk chunk, List<Landmark> structures) {
+        if (level.dimensionType().hasCeiling()) return;
+        int x = chunk.getPos().x(), z = chunk.getPos().z();
+        ChunkSummary summary = ChunkSampler.sample(level, chunk);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            PlayerMap map = map(player);
+            ExploredArea area = map.area(dim);
+            Portals.look(map, dim, chunk);
+            for (Landmark landmark : structures) {
+                map.rumours.removeIf(r -> r.id().equals(landmark.id()));
+                if (map.landmarks.stream().noneMatch(l -> l.id().equals(landmark.id()))) map.landmarks.add(landmark);
             }
+            boolean known = area.get(x, z) != null;
+            map.dirty = true;
+            if (!area.put(x, z, summary)) continue;
+            long key = ChunkKey.of(x, z);
+            map.glimpses(dim).remove(key);
+            Session session = SESSIONS.get(player.getUUID());
+            if (session == null || !dim.equals(session.dimension)) continue;
+            session.outgoing.enqueue(key);
+            if (!known) session.surroundings.explored(area, x, z);
         }
     }
 
@@ -182,10 +174,7 @@ public final class ServerMaps {
         }
         Session session = new Session();
         SESSIONS.put(player.getUUID(), session);
-        send(player, Msg.build(Msg.S_HELLO, out -> {
-            out.writeInt(Msg.PROTOCOL);
-            out.writeBoolean(MapConfig.allowSharingPosition);
-        }));
+        send(player, Messages.hello(MapConfig.allowSharingPosition));
         startSync(player, session);
     }
 
@@ -199,11 +188,7 @@ public final class ServerMaps {
         session.surroundings = new Outskirts.Surroundings();
         PlayerMap map = map(player);
         boolean mappable = !player.level().dimensionType().hasCeiling();
-        send(player, Msg.build(Msg.S_RESET, out -> {
-            out.writeUTF(dim);
-            out.writeBoolean(mappable);
-            out.writeInt(player.level().getMinY());
-        }));
+        send(player, Messages.reset(dim, mappable, player.level().getMinY()));
         for (long key : map.area(dim).chunks.keySet()) session.outgoing.enqueue(key);
         for (long key : map.glimpses(dim).keySet()) session.glimpses.enqueue(key);
         if (mappable) session.surroundings.scan(map.area(dim), player.getBlockX() >> 4, player.getBlockZ() >> 4);
@@ -252,39 +237,13 @@ public final class ServerMaps {
         if (session.outgoing.isEmpty()) return;
         ExploredArea area = map(player).area(session.dimension);
         List<Long> keys = new ArrayList<>();
-        while (!session.outgoing.isEmpty() && keys.size() < CHUNKS_PER_PACKET) keys.add(session.outgoing.dequeueLong());
-        send(player, Msg.build(Msg.S_CHUNKS, out -> {
-            Map<String, Integer> palette = new HashMap<>();
-            List<ChunkSummary> summaries = new ArrayList<>(keys.size());
-            for (long key : keys) {
-                ChunkSummary s = area.chunks.get(key);
-                summaries.add(s);
-                if (s != null) palette.putIfAbsent(s.biome, palette.size());
-            }
-            String[] names = new String[palette.size()];
-            palette.forEach((name, index) -> names[index] = name);
-            out.writeShort(names.length);
-            for (String name : names) out.writeUTF(name);
-            int count = (int) summaries.stream().filter(Objects::nonNull).count();
-            out.writeInt(count);
-            for (int i = 0; i < keys.size(); i++) {
-                ChunkSummary s = summaries.get(i);
-                if (s == null) continue;
-                out.writeInt(ChunkKey.x(keys.get(i)));
-                out.writeInt(ChunkKey.z(keys.get(i)));
-                out.writeShort(palette.get(s.biome));
-                out.write(s.data);
-            }
-        }));
+        while (!session.outgoing.isEmpty() && keys.size() < Messages.CHUNKS_PER_PACKET) keys.add(session.outgoing.dequeueLong());
+        send(player, Messages.chunks(area, keys));
     }
 
     public static void sendPins(ServerPlayer player) {
         if (!SESSIONS.containsKey(player.getUUID())) return;
-        List<Pin> pins = map(player).pins(dimension(player));
-        send(player, Msg.build(Msg.S_PINS, out -> {
-            out.writeInt(pins.size());
-            for (Pin pin : pins) pin.write(out);
-        }));
+        send(player, Messages.pins(map(player).pins(dimension(player)), map(player).trackedPin));
     }
 
     public static void sendSettings(ServerPlayer player) {
@@ -310,29 +269,7 @@ public final class ServerMaps {
         String signature = home + "|" + landmarks + "|" + rumours + "|" + grave + "|" + mooring;
         if (signature.equals(session.lastMarkers)) return;
         session.lastMarkers = signature;
-        BlockPos homePos = home;
-        send(player, Msg.build(Msg.S_MARKERS, out -> {
-            out.writeBoolean(homePos != null);
-            if (homePos != null) {
-                out.writeInt(homePos.getX());
-                out.writeInt(homePos.getZ());
-            }
-            out.writeInt(landmarks.size());
-            for (Landmark landmark : landmarks) landmark.write(out);
-            out.writeInt(rumours.size());
-            for (Landmark rumour : rumours) rumour.write(out);
-            out.writeBoolean(grave != null);
-            if (grave != null) {
-                out.writeInt(grave.getX());
-                out.writeInt(grave.getZ());
-            }
-            out.writeBoolean(mooring != null);
-            if (mooring != null) {
-                out.writeInt(mooring.x());
-                out.writeInt(mooring.z());
-                out.writeUTF(mooring.kind());
-            }
-        }));
+        send(player, Messages.markers(home, landmarks, rumours, grave, mooring));
     }
 
     private static void sendPlayerPositions(MinecraftServer s) {
@@ -365,28 +302,23 @@ public final class ServerMaps {
     // ---- client requests ----
 
     public static void onAddPin(ServerPlayer player, int x, int z, int type, String label) {
-        PlayerMap map = map(player);
-        List<Pin> pins = map.pins(dimension(player));
-        if (pins.size() >= 500) return;
-        String clean = label.length() > 40 ? label.substring(0, 40) : label;
-        pins.add(new Pin(map.nextPinId++, x, z, PinType.of(type).ordinal(), clean, false));
-        map.dirty = true;
-        sendPins(player);
+        if (map(player).addPin(dimension(player), x, z, type, label)) sendPins(player);
     }
 
     public static void onRemovePin(ServerPlayer player, int id) {
-        PlayerMap map = map(player);
-        if (map.pins(dimension(player)).removeIf(pin -> pin.id() == id)) {
-            map.dirty = true;
-            sendPins(player);
-        }
+        if (map(player).removePin(dimension(player), id)) sendPins(player);
     }
 
     public static void onCrossPin(ServerPlayer player, int id) {
-        PlayerMap map = map(player);
-        map.pins(dimension(player)).replaceAll(pin -> pin.id() == id ? pin.withCrossed(!pin.crossed()) : pin);
-        map.dirty = true;
-        sendPins(player);
+        if (map(player).crossPin(dimension(player), id)) sendPins(player);
+    }
+
+    public static void onEditPin(ServerPlayer player, int id, int x, int z, String label) {
+        if (map(player).editPin(dimension(player), id, x, z, label)) sendPins(player);
+    }
+
+    public static void onTrackPin(ServerPlayer player, int id) {
+        if (map(player).trackPin(id)) sendPins(player);
     }
 
     /** A ripple on the map of everyone in this dimension who shares their position, when the sender does too. */
@@ -430,12 +362,9 @@ public final class ServerMaps {
     /** Adds a rumour unless the player already knows the place; the sketch is drawn 40 to 110 blocks off. */
     public static boolean addRumour(ServerPlayer player, String id, String dimension, int x, int z, String icon, String label) {
         PlayerMap map = map(player);
-        if (map.rumours.stream().anyMatch(r -> r.id().equals(id)) || map.landmarks.stream().anyMatch(l -> l.id().equals(id))) return false;
         var random = player.getRandom();
         double angle = random.nextDouble() * Math.PI * 2, off = 40 + random.nextDouble() * 70;
-        map.rumours.add(new Rumour(id, dimension, x, z, x + (int) (Math.cos(angle) * off), z + (int) (Math.sin(angle) * off), icon, label));
-        map.dirty = true;
-        return true;
+        return map.addRumour(id, dimension, x, z, x + (int) (Math.cos(angle) * off), z + (int) (Math.sin(angle) * off), icon, label);
     }
 
     public static void forgetRumour(ServerPlayer player, String id) {

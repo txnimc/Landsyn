@@ -345,6 +345,33 @@ def kraken(p):
         p.stroke([(x, y + 1.6 * math.sin(x / 3.6)) for x in range(x0, x1, 2)], 1.1)
 
 
+def nether_portal(p):
+    ground(p, 84, 14, 86)
+    p.shape([(28, 84), (28, 14), (72, 14), (72, 84)], 2.0)
+    p.shape([(38, 75), (38, 24), (62, 24), (62, 75)], 1.5)
+    # blocks of the frame
+    for y in (26, 38, 50, 62, 74):
+        p.stroke([(28, y), (38, y + 0.5)], 0.9)
+        p.stroke([(62, y + 0.5), (72, y)], 0.9)
+    for x in (39, 50, 61):
+        p.stroke([(x, 14), (x, 24)], 0.9)
+        p.stroke([(x, 75), (x, 84)], 0.9)
+    p.hatch(64, 26, 72, 82, 3, 1)
+    # what moves between
+    p.smooth = True
+    p.stroke([(50, 50), (54, 47), (55, 53), (49, 56), (44, 51), (46, 43), (54, 40), (59, 47)], 1.5)
+    p.stroke([(41, 34), (46, 30), (52, 33), (58, 29)], 1.2)
+    p.stroke([(41, 66), (47, 63), (52, 68), (59, 64)], 1.2)
+    p.smooth = False
+
+
+def treasure(p):
+    p.smooth = True
+    p.stroke([(22, 24), (36, 38), (50, 51), (64, 63), (80, 79)], 5.2)
+    p.stroke([(79, 22), (65, 36), (51, 50), (37, 64), (21, 80)], 5.2)
+    p.smooth = False
+
+
 def compass(p):
     p.arc(50, 52, 31, 31, 0, 360, 1.2, 60)
     p.arc(50, 52, 27, 27, 0, 360, 0.7, 60)
@@ -367,7 +394,8 @@ def point(p, a, length, half):
 
 DRAWINGS = dict(village=village, temple=temple, jungle_temple=jungle_temple, monument=monument, ruin=ruin, portal=portal,
                 shipwreck=shipwreck, igloo=igloo, hut=hut, outpost=outpost, mansion=mansion, mine=mine, stronghold=stronghold,
-                city=city, chambers=chambers, end_city=end_city, serpent=serpent, whale=whale, kraken=kraken, compass=compass)
+                city=city, chambers=chambers, end_city=end_city, serpent=serpent, whale=whale, kraken=kraken, compass=compass,
+                nether_portal=nether_portal, treasure=treasure)
 NOT_ROUGH = {"serpent", "whale", "kraken", "compass"}
 
 if __name__ == "__main__":

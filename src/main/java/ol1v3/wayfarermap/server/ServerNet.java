@@ -20,6 +20,8 @@ public final class ServerNet {
                 case Msg.C_REMOVE_PIN -> ServerMaps.onRemovePin(player, in.readInt());
                 case Msg.C_SET_VISIBLE -> ServerMaps.onSetVisible(player, in.readBoolean());
                 case Msg.C_CROSS_PIN -> ServerMaps.onCrossPin(player, in.readInt());
+                case Msg.C_EDIT_PIN -> ServerMaps.onEditPin(player, in.readInt(), in.readInt(), in.readInt(), in.readUTF());
+                case Msg.C_TRACK_PIN -> ServerMaps.onTrackPin(player, in.readInt());
                 case Msg.C_PING -> ServerMaps.onPing(player, in.readFloat(), in.readFloat());
                 default -> WayfarerMap.LOG.debug("Unknown map message {} from {}", payload.kind(), player.getName().getString());
             }
