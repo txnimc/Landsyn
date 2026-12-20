@@ -1,0 +1,137 @@
+# The Nether in three layers: flies over some of it, then looks at each.
+
+hud off
+cmd gamemode spectator @a
+java map_server_ready
+cmd execute in minecraft:the_nether run tp @a 0 70 0
+wait 80
+cmd gamemode creative @a
+cmd execute as @a run attribute @s gravity base set 0
+wait 10
+cmd execute in minecraft:the_nether run tp @a -270 70 -180
+wait 35
+cmd execute in minecraft:the_nether run tp @a -180 70 -180
+wait 35
+cmd execute in minecraft:the_nether run tp @a -90 70 -180
+wait 35
+cmd execute in minecraft:the_nether run tp @a 0 70 -180
+wait 35
+cmd execute in minecraft:the_nether run tp @a 90 70 -180
+wait 35
+cmd execute in minecraft:the_nether run tp @a 180 70 -180
+wait 35
+cmd execute in minecraft:the_nether run tp @a 270 70 -180
+wait 35
+cmd execute in minecraft:the_nether run tp @a 270 70 -90
+wait 35
+cmd execute in minecraft:the_nether run tp @a 180 70 -90
+wait 35
+cmd execute in minecraft:the_nether run tp @a 90 70 -90
+wait 35
+cmd execute in minecraft:the_nether run tp @a 0 70 -90
+wait 35
+cmd execute in minecraft:the_nether run tp @a -90 70 -90
+wait 35
+cmd execute in minecraft:the_nether run tp @a -180 70 -90
+wait 35
+cmd execute in minecraft:the_nether run tp @a -270 70 -90
+wait 35
+cmd execute in minecraft:the_nether run tp @a -270 70 0
+wait 35
+cmd execute in minecraft:the_nether run tp @a -180 70 0
+wait 35
+cmd execute in minecraft:the_nether run tp @a -90 70 0
+wait 35
+cmd execute in minecraft:the_nether run tp @a 0 70 0
+wait 35
+cmd execute in minecraft:the_nether run tp @a 90 70 0
+wait 35
+cmd execute in minecraft:the_nether run tp @a 180 70 0
+wait 35
+cmd execute in minecraft:the_nether run tp @a 270 70 0
+wait 35
+cmd execute in minecraft:the_nether run tp @a 270 70 90
+wait 35
+cmd execute in minecraft:the_nether run tp @a 180 70 90
+wait 35
+cmd execute in minecraft:the_nether run tp @a 90 70 90
+wait 35
+cmd execute in minecraft:the_nether run tp @a 0 70 90
+wait 35
+cmd execute in minecraft:the_nether run tp @a -90 70 90
+wait 35
+cmd execute in minecraft:the_nether run tp @a -180 70 90
+wait 35
+cmd execute in minecraft:the_nether run tp @a -270 70 90
+wait 35
+cmd execute in minecraft:the_nether run tp @a -270 70 180
+wait 35
+cmd execute in minecraft:the_nether run tp @a -180 70 180
+wait 35
+cmd execute in minecraft:the_nether run tp @a -90 70 180
+wait 35
+cmd execute in minecraft:the_nether run tp @a 0 70 180
+wait 35
+cmd execute in minecraft:the_nether run tp @a 90 70 180
+wait 35
+cmd execute in minecraft:the_nether run tp @a 180 70 180
+wait 35
+cmd execute in minecraft:the_nether run tp @a 270 70 180
+wait 35
+cmd execute in minecraft:the_nether run tp @a -180 70 -260
+wait 35
+cmd execute in minecraft:the_nether run tp @a -90 70 -260
+wait 35
+cmd execute in minecraft:the_nether run tp @a 360 70 -60
+wait 35
+cmd execute in minecraft:the_nether run tp @a 360 70 -150
+wait 35
+cmd execute in minecraft:the_nether run tp @a 450 70 -150
+wait 35
+cmd execute in minecraft:the_nether run tp @a 450 70 -60
+wait 35
+java map_has_chunks 300
+cmd execute in minecraft:the_nether run tp @a 0 40 0
+wait 40
+java own_layer 0
+java open_map 0 0 1.6
+wait 80
+shot nether_low
+java map_layer 1
+wait 80
+shot nether_middle
+java map_layer 2
+wait 80
+shot nether_high
+java map_layer 1
+java open_map 20 110 0.75
+wait 80
+shot nether_middle_near
+java map_layer 0
+wait 60
+shot nether_low_near
+java open_map 70 20 0.4
+wait 60
+shot nether_low_close
+java map_layer 1
+java open_map -150 -190 0.9
+wait 80
+shot crimson
+java open_map -150 -190 0.45
+wait 60
+shot crimson_near
+java open_map 390 -110 0.9
+wait 80
+shot warped
+java open_map 390 -110 0.45
+wait 60
+shot warped_near
+java close_map
+wait 10
+cmd execute in minecraft:the_nether run tp @a 0 75 0
+wait 30
+java own_layer 1
+cmd execute in minecraft:the_nether run mapAll
+wait 200
+java map_has_chunks 1200
+cmd execute in minecraft:overworld run tp @a 0 120 0

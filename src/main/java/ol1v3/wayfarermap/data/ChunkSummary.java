@@ -30,6 +30,10 @@ public final class ChunkSummary {
     public static final int SURFACE_PATH = 102;
     public static final int SURFACE_FARMLAND = 103;
     public static final int SURFACE_BUILDING = 104;
+    /** Solid rock, where a map has several layers. */
+    public static final int SURFACE_ROCK = 105;
+    /** Added to a code where a map has layers: ground seen further down, or rock with a floor above or below it. */
+    public static final int FAR = 0x80;
 
     public final String biome;
     public final byte[] data;
@@ -45,7 +49,11 @@ public final class ChunkSummary {
     }
 
     public int surface(int i, int j) {
-        return data[OFF_SURFACE + i + j * 8] & 0xFF;
+        return data[OFF_SURFACE + i + j * 8] & 0x7F;
+    }
+
+    public boolean far(int i, int j) {
+        return data[OFF_SURFACE + i + j * 8] < 0;
     }
 
     public int water(int i, int j) {

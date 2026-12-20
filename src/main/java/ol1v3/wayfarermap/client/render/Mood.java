@@ -3,9 +3,12 @@ package ol1v3.wayfarermap.client.render;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 
-/** The hour and the weather outside, each 0 to 1: the map is lit by a candle at night and darkens under a storm. */
-public record Mood(float night, float dusk, float rain, float thunder) {
-    public static final Mood CLEAR = new Mood(0, 0, 0, 0);
+/**
+ * The hour and the weather outside, each 0 to 1: the map is lit by a candle at night and darkens under a storm.
+ * Scorched: under a roof instead of a sky, where the paper is charred and the seas are lava.
+ */
+public record Mood(float night, float dusk, float rain, float thunder, boolean scorched) {
+    public static final Mood CLEAR = new Mood(0, 0, 0, 0, false);
 
     public static Mood now() {
         ClientLevel level = Minecraft.getInstance().level;
@@ -16,7 +19,7 @@ public record Mood(float night, float dusk, float rain, float thunder) {
             night = ramp(time, 12600, 14000) * (1 - ramp(time, 22200, 23700));
             dusk = ramp(time, 11000, 12700) * (1 - ramp(time, 12900, 14000)) + ramp(time, 22400, 23300) * (1 - ramp(time, 23500, 24000));
         }
-        return new Mood(night, dusk, level.getRainLevel(1), level.getThunderLevel(1));
+        return new Mood(night, dusk, level.getRainLevel(1), level.getThunderLevel(1), level.dimensionType().hasCeiling());
     }
 
     private static float ramp(float x, float from, float to) {
@@ -29,6 +32,6 @@ public record Mood(float night, float dusk, float rain, float thunder) {
     }
 
     int packedB() {
-        return Math.round(dusk * 127) | Math.round(thunder * 127) << 7;
+        return Math.round(dusk * 127) | Math.round(thunder * 127) << 7 | (scorched ? 1 << 14 : 0);
     }
 }

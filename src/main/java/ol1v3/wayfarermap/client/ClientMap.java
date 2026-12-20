@@ -16,6 +16,7 @@ import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.Pin;
 import ol1v3.wayfarermap.net.MapPayload;
 import ol1v3.wayfarermap.net.Msg;
+import ol1v3.wayfarermap.server.Layers;
 
 /** What this client knows of its player's map, as the server sends it. Client thread only. */
 public final class ClientMap {
@@ -32,7 +33,9 @@ public final class ClientMap {
     public static String dimension = "";
     public static boolean mappable = true;
     public static int minY = -64;
-    public static final Long2ObjectOpenHashMap<ChunkSummary> CHUNKS = new Long2ObjectOpenHashMap<>();
+    private static final List<Long2ObjectOpenHashMap<ChunkSummary>> SHEETS = java.util.stream.IntStream.range(0, Layers.MOST).mapToObj(i -> new Long2ObjectOpenHashMap<ChunkSummary>()).toList();
+    /** Which layer of a world with a roof is looked at, and which one the player is in: see {@link Layers}. */
+    private static int layer, own = -1;
     public static List<Pin> pins = List.of();
     /** The pin on the locator bar, 0 for none. */
     public static int tracked;
@@ -60,15 +63,58 @@ public final class ClientMap {
     private ClientMap() {
     }
 
+    /** The chunks of the sheet that is looked at. */
+    public static Long2ObjectOpenHashMap<ChunkSummary> chunks() {
+        return SHEETS.get(layer);
+    }
+
+    public static Long2ObjectOpenHashMap<ChunkSummary> chunks(int layer) {
+        return SHEETS.get(layer);
+    }
+
+    public static int layer() {
+        return layer;
+    }
+
+    public static int ownLayer() {
+        return Math.max(own, 0);
+    }
+
+    public static boolean layered() {
+        var level = Minecraft.getInstance().level;
+        return level != null && Layers.count(level) > 1;
+    }
+
+    /** Looks at another layer than the player's own, until that changes or the map is opened again. */
+    public static void look(int at) {
+        if (at == layer) return;
+        layer = at;
+        revision++;
+    }
+
+    static void tick(Minecraft minecraft) {
+        if (minecraft.player == null || minecraft.level == null) return;
+        int now = Layers.at(minecraft.level, minecraft.player.getY(), own);
+        if (now == own) return;
+        own = now;
+        look(now);
+    }
+
+    private static void clearSheets() {
+        for (var sheet : SHEETS) sheet.clear();
+        layer = 0;
+        own = -1;
+    }
+
     public static ChunkSummary chunk(int x, int z) {
-        return CHUNKS.get(ChunkKey.of(x, z));
+        return chunks().get(ChunkKey.of(x, z));
     }
 
     public static void onDisconnect() {
         LocalMap.stop();
         serverHasMod = false;
         dimension = "";
-        CHUNKS.clear();
+        clearSheets();
         GLIMPSES.clear();
         OUTSKIRTS.clear();
         rumours = List.of();
@@ -113,7 +159,7 @@ public final class ClientMap {
                     dimension = in.readUTF();
                     mappable = in.readBoolean();
                     minY = in.readInt();
-                    CHUNKS.clear();
+                    clearSheets();
                     GLIMPSES.clear();
                     OUTSKIRTS.clear();
                     PINGS.clear();
@@ -121,6 +167,7 @@ public final class ClientMap {
                     revision++;
                 }
                 case Msg.S_CHUNKS -> {
+                    int sheet = in.readUnsignedByte();
                     int paletteSize = in.readUnsignedShort();
                     String[] palette = new String[paletteSize];
                     for (int i = 0; i < paletteSize; i++) palette[i] = in.readUTF();
@@ -130,10 +177,10 @@ public final class ClientMap {
                         String biome = palette[in.readUnsignedShort()];
                         byte[] data = new byte[ChunkSummary.SIZE];
                         in.readFully(data);
-                        CHUNKS.put(ChunkKey.of(x, z), new ChunkSummary(biome, data));
+                        SHEETS.get(sheet).put(ChunkKey.of(x, z), new ChunkSummary(biome, data));
                         GLIMPSES.remove(ChunkKey.of(x, z));
                         OUTSKIRTS.remove(ChunkKey.of(x, z));
-                        RegionCache.explored(x, z);
+                        RegionCache.explored(sheet, x, z);
                     }
                     revision++;
                 }
@@ -168,9 +215,9 @@ public final class ClientMap {
                     for (int i = 0; i < count; i++) {
                         long key = in.readLong();
                         int bits = in.readInt();
-                        if (CHUNKS.containsKey(key)) continue;
+                        if (chunks().containsKey(key)) continue;
                         GLIMPSES.put(key, bits | 1 << 31);
-                        RegionCache.chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
+                        RegionCache.chunkChanged(0, ChunkKey.x(key), ChunkKey.z(key));
                     }
                     revision++;
                 }
@@ -179,9 +226,9 @@ public final class ClientMap {
                     for (int i = 0; i < count; i++) {
                         long key = in.readLong();
                         int heights = in.readInt();
-                        if (CHUNKS.containsKey(key)) continue;
+                        if (chunks().containsKey(key)) continue;
                         OUTSKIRTS.put(key, heights);
-                        RegionCache.chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
+                        RegionCache.chunkChanged(0, ChunkKey.x(key), ChunkKey.z(key));
                     }
                 }
                 case Msg.S_PING -> {

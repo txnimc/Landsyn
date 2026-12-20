@@ -25,6 +25,8 @@ layout(location = 4) out vec2 across;
 layout(location = 5) out vec2 kind;
 // night, rain, dusk, thunder
 layout(location = 6) out vec4 mood;
+// 1 under a roof instead of a sky: charred paper, lava for water, ash for clouds
+layout(location = 7) out float scorched;
 
 void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
@@ -35,4 +37,5 @@ void main() {
     across = Normal.xy;
     kind = vec2(UV1);
     mood = vec4(UV2.x & 127, (UV2.x >> 7) & 127, UV2.y & 127, (UV2.y >> 7) & 127) / 127.0;
+    scorched = float((UV2.y >> 14) & 1);
 }

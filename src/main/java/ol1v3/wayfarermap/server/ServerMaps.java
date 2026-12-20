@@ -120,7 +120,6 @@ public final class ServerMaps {
     private static void explore(ServerPlayer player) {
         if (player.isSpectator()) return;
         ServerLevel level = player.level();
-        if (level.dimensionType().hasCeiling()) return;
         PlayerMap map = map(player);
         String dim = dimension(player);
         Session session = SESSIONS.get(player.getUUID());
@@ -129,18 +128,17 @@ public final class ServerMaps {
         Explorer.explore(level, map, dim, player.getBlockX(), player.getBlockZ(), sailing ? MapConfig.revealRadiusSailing : MapConfig.revealRadius, 48, (key, isNew) -> {
             if (synced == null) return;
             synced.outgoing.enqueue(key);
-            if (isNew) synced.surroundings.explored(map.area(dim), ChunkKey.x(key), ChunkKey.z(key));
+            if (isNew && Layers.count(level) == 1) synced.surroundings.explored(map.area(dim), ChunkKey.x(key), ChunkKey.z(key));
         });
     }
 
     /** Puts a chunk and its structures on everyone's map at once (see {@link MapAll}). */
     static void learnAll(ServerLevel level, String dim, LevelChunk chunk, List<Landmark> structures) {
-        if (level.dimensionType().hasCeiling()) return;
         int x = chunk.getPos().x(), z = chunk.getPos().z();
-        ChunkSummary summary = ChunkSampler.sample(level, chunk);
+        ChunkSummary[] sheets = ChunkSampler.sheets(level, chunk);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             PlayerMap map = map(player);
-            ExploredArea area = map.area(dim);
+            ExploredArea area = map.area(Layers.key(dim, 0, sheets.length));
             Portals.look(map, dim, chunk);
             for (Landmark landmark : structures) {
                 map.rumours.removeIf(r -> r.id().equals(landmark.id()));
@@ -148,13 +146,13 @@ public final class ServerMaps {
             }
             boolean known = area.get(x, z) != null;
             map.dirty = true;
-            if (!area.put(x, z, summary)) continue;
+            if (!Layers.put(map, dim, x, z, sheets)) continue;
             long key = ChunkKey.of(x, z);
             map.glimpses(dim).remove(key);
             Session session = SESSIONS.get(player.getUUID());
             if (session == null || !dim.equals(session.dimension)) continue;
             session.outgoing.enqueue(key);
-            if (!known) session.surroundings.explored(area, x, z);
+            if (!known && sheets.length == 1) session.surroundings.explored(area, x, z);
         }
     }
 
@@ -180,11 +178,11 @@ public final class ServerMaps {
         session.surroundings.drop();
         session.surroundings = new Outskirts.Surroundings();
         PlayerMap map = map(player);
-        boolean mappable = !player.level().dimensionType().hasCeiling();
-        send(player, Messages.reset(dim, mappable, player.level().getMinY()));
-        for (long key : map.area(dim).chunks.keySet()) session.outgoing.enqueue(key);
+        int layers = Layers.count(player.level());
+        send(player, Messages.reset(dim, true, player.level().getMinY()));
+        for (long key : map.area(Layers.key(dim, 0, layers)).chunks.keySet()) session.outgoing.enqueue(key);
         for (long key : map.glimpses(dim).keySet()) session.glimpses.enqueue(key);
-        if (mappable) session.surroundings.scan(map.area(dim), player.getBlockX() >> 4, player.getBlockZ() >> 4);
+        if (layers == 1) session.surroundings.scan(map.area(dim), player.getBlockX() >> 4, player.getBlockZ() >> 4);
         sendPins(player);
         sendSettings(player);
         sendMarkersIfChanged(player, session);
@@ -228,10 +226,10 @@ public final class ServerMaps {
     private static void flush(ServerPlayer player, Session session) {
         flushGlimpses(player, session);
         if (session.outgoing.isEmpty()) return;
-        ExploredArea area = map(player).area(session.dimension);
         List<Long> keys = new ArrayList<>();
         while (!session.outgoing.isEmpty() && keys.size() < Messages.CHUNKS_PER_PACKET) keys.add(session.outgoing.dequeueLong());
-        send(player, Messages.chunks(area, keys));
+        int layers = Layers.count(player.level());
+        for (int i = 0; i < layers; i++) send(player, Messages.chunks(map(player).area(Layers.key(session.dimension, i, layers)), i, keys));
     }
 
     public static void sendPins(ServerPlayer player) {
@@ -373,8 +371,12 @@ public final class ServerMaps {
         for (String dim : dims) {
             ExploredArea mine = map.area(dim);
             ExploredArea theirs = table.computeIfAbsent(dim, d -> new ExploredArea());
-            given += theirs.mergeFrom(mine);
-            learned += mine.mergeFrom(theirs);
+            int toTable = theirs.mergeFrom(mine), toMe = mine.mergeFrom(theirs);
+            // the sheets of one place count once
+            if (!dim.endsWith("#1") && !dim.endsWith("#2")) {
+                given += toTable;
+                learned += toMe;
+            }
             map.glimpses(dim).keySet().removeIf(key -> mine.chunks.containsKey(key));
         }
         map.dirty = true;

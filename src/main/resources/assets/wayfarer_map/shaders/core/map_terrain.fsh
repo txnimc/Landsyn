@@ -17,6 +17,7 @@ layout(location = 3) in vec4 vertexColor;
 layout(location = 4) in vec2 across;
 layout(location = 5) in vec2 kind;
 layout(location = 6) in vec4 mood;
+layout(location = 7) in float scorched;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -143,7 +144,17 @@ void main() {
     }
 
     // ---- water: slow, wispy lighter streaks drifting across ----
-    if (water > 0.01) {
+    if (water > 0.01 && scorched > 0.5) {
+        // lava: cracks of light wander through the crust, and the glow along the shore breathes
+        vec2 slow = vec2(w.x / 130.0 + t * 2.0, w.y / 130.0 - t * 1.0);
+        float bend = texture(Sampler2, w / 210.0 - vec2(t * 1.0, t * 2.0)).r - 0.5;
+        float crack = texture(Sampler2, slow + bend * 0.22).b;
+        float fine = texture(Sampler2, vec2(w.x / 58.0 - t * 2.0, w.y / 58.0 + t * 3.0) + bend * 0.3).b;
+        float pulse = texture(Sampler2, w / 300.0 + vec2(t * 8.0, t * 5.0)).g;
+        float light = smoothstep(0.70, 0.96, crack) * 0.8 + smoothstep(0.82, 0.99, fine) * 0.35;
+        color += vec3(0.86, 0.30, 0.07) * light * (0.35 + 0.9 * pulse) * water;
+        color *= 1.0 + (pulse - 0.5) * 0.55 * smoothstep(0.25, 0.7, color.r) * water;
+    } else if (water > 0.01) {
         vec2 q = vec2(w.x / 190.0 + t * 6.0, w.y / 46.0 + t * 2.0);
         float streak = texture(Sampler2, q).b;
         float streak2 = texture(Sampler2, vec2(w.x / 120.0 - t * 4.0, w.y / 30.0 + t * 3.0)).b;
@@ -168,16 +179,18 @@ void main() {
     // close to the risen land you are under the clouds: their shadows stay, they themselves thin out
     color *= 1.0 - shadow * (0.12 + 0.14 * risen);
     vec3 cloudColor = mix(vec3(0.94, 0.93, 0.89), vec3(0.60, 0.61, 0.62), mood.y * 0.55 + mood.w * 0.3);
+    // under a roof, thin smoke
+    cloudColor = mix(cloudColor, vec3(0.20, 0.15, 0.13), scorched);
     color = mix(color, cloudColor, cloud * (0.42 + 0.16 * mood.y) * (1.0 - 0.75 * risen));
 
     // painted on paper: the paper's grain shows through
     float grain = texture(Sampler2, w / 96.0).a;
     color *= 0.94 + grain * 0.1;
 
-    color = mix(color, vec3(0.36, 0.27, 0.18), rim * 0.55);
+    color = mix(color, mix(vec3(0.36, 0.27, 0.18), vec3(0.10, 0.06, 0.04), scorched), rim * 0.55);
 
     // far land fades into the paper
-    color = mix(color, vec3(0.80, 0.72, 0.58), smoothstep(0.72, 1.05, screen.y) * 0.55 * risen);
+    color = mix(color, mix(vec3(0.80, 0.72, 0.58), vec3(0.33, 0.24, 0.19), scorched), smoothstep(0.72, 1.05, screen.y) * 0.55 * risen);
 
     // what lies under the painting: pencil marks, on bare hills where nobody has been
     vec3 under = vec3(0.27, 0.23, 0.20);
@@ -185,7 +198,7 @@ void main() {
     if (hill > 0.0) {
         // the shape says it already
         drawing *= 1.0 - 0.6 * hill;
-        vec3 sheet = parchment(Sampler2, w, screen);
+        vec3 sheet = parchment(Sampler2, w, screen, scorched);
         // light from the north-west like the painted land, and thin strokes down the steep sides
         sheet *= clamp(1.0 - across.y * 0.62, 0.58, 1.18);
         float wobbly = texture(Sampler2, w / 40.0).r * 5.0;

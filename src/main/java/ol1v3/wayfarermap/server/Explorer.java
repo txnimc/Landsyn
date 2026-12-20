@@ -4,7 +4,6 @@ import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import ol1v3.wayfarermap.data.ChunkKey;
-import ol1v3.wayfarermap.data.ChunkSummary;
 import ol1v3.wayfarermap.data.ExploredArea;
 
 /** Reveals the land around a spot on a map, from the chunks that are loaded. The same on a server and on a client. */
@@ -19,7 +18,10 @@ public final class Explorer {
     }
 
     public static void explore(Level level, PlayerMap map, String dim, int px, int pz, int radius, int budget, Listener listener) {
-        ExploredArea area = map.area(dim);
+        int layers = Layers.count(level);
+        // a column under a roof is read block by block
+        if (layers > 1) budget = Math.min(budget, 10);
+        ExploredArea area = map.area(Layers.key(dim, 0, layers));
         Long2LongOpenHashMap sampled = map.sampled(dim);
         long now = level.getGameTime();
         int r = (radius >> 4) + 1, cx0 = px >> 4, cz0 = pz >> 4;
@@ -40,9 +42,8 @@ public final class Explorer {
                 LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
                 if (chunk == null) continue;
                 budget--;
-                ChunkSummary summary = ChunkSampler.sample(level, chunk);
                 sampled.put(key, now);
-                boolean changed = area.put(cx, cz, summary);
+                boolean changed = Layers.put(map, dim, cx, cz, ChunkSampler.sheets(level, chunk));
                 Portals.look(map, dim, chunk);
                 if (!changed && known) continue;
                 map.dirty = true;

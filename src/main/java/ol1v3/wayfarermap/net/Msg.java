@@ -9,7 +9,7 @@ import java.io.UncheckedIOException;
 
 /** Message kinds and small helpers to write and read a message body. */
 public final class Msg {
-    public static final int PROTOCOL = 3;
+    public static final int PROTOCOL = 4;
 
     // server to client
     public static final int S_HELLO = 1;

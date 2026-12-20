@@ -32,6 +32,7 @@ import ol1v3.wayfarermap.data.Pin;
 import ol1v3.wayfarermap.data.PinType;
 import ol1v3.wayfarermap.mixin.client.GuiGraphicsExtractorAccessor;
 import ol1v3.wayfarermap.net.Msg;
+import ol1v3.wayfarermap.server.Layers;
 import org.joml.Matrix3x2f;
 import org.jspecify.annotations.Nullable;
 
@@ -64,6 +65,10 @@ public class MapScreen extends Screen {
     /** Overall, and of the buttons and texts. */
     private float alpha = 1, ui = 1;
 
+    /** The layer drawn last, and when it changed. */
+    private int sheet = -1;
+    private long sheetAt;
+
     private double dragLength;
     private EditBox nameBox;
     private int pendingX, pendingZ;
@@ -92,6 +97,7 @@ public class MapScreen extends Screen {
         super(Component.translatable("wayfarer_map.title"));
         centerX = playerX();
         centerZ = playerZ();
+        ClientMap.look(ClientMap.ownLayer());
         if (Palettes.reload()) RegionCache.repaintAll();
         Sketches.reload();
         if (ClientMap.mappable && Dive.possible()) {
@@ -151,6 +157,7 @@ public class MapScreen extends Screen {
     public void removed() {
         // having zoomed in to go down, start from further out the next time
         lastZoom = Math.max(zoom, 0.7f);
+        ClientMap.look(ClientMap.ownLayer());
         Dive.stop();
     }
 
@@ -335,8 +342,15 @@ public class MapScreen extends Screen {
             submit(g, new MapMesh(MapPipelines.PAPER, noises, screen, screen, MapMesh.paper(pose, eye, mood, width, height, opaque)));
             if (ClientMap.mappable) {
                 drawMonsters(g);
-                drawRegions(g, pose, screen, noise, opaque);
+                // another layer comes through the bare paper
+                if (sheet != ClientMap.layer()) {
+                    if (sheet >= 0) sheetAt = System.nanoTime();
+                    sheet = ClientMap.layer();
+                }
+                float there = Math.clamp((System.nanoTime() - sheetAt) / 4e8f, 0f, 1f);
+                drawRegions(g, pose, screen, noise, Math.round(opaque * there * there * (3 - 2 * there)));
                 drawLife(g, noises, pose);
+                if (mood.scorched()) mark(g, noises, pose, width / 2f, height / 2f, width / 2f, height / 2f, 5, 0, fade(0xFFFFFFFF));
             }
             drawMarkers(g, noises, pose);
             if (ui > 0) drawInterface(g);
@@ -441,7 +455,7 @@ public class MapScreen extends Screen {
                 if (PinType.of(pin.type()) == PinType.FIRE && !pin.crossed())
                     mark(g, noises, pose, screenX(pin.x() + 0.5, pin.z() + 0.5), screenY(pin.x() + 0.5, pin.z() + 0.5), glow * 0.7f, glow * 0.7f, 2, pin.id() & 1023, color);
         }
-        if (view > 3 || mood.night() > 0.5f || mood.rain() > 0.5f) return;
+        if (mood.scorched() || view > 3 || mood.night() > 0.5f || mood.rain() > 0.5f) return;
         // a few birds, each flock circling its own patch of land
         int cell = 360;
         float time = seconds();
@@ -631,6 +645,17 @@ public class MapScreen extends Screen {
         g.blit(GuiPipeline.TEXTURED, icon("list"), width - 24, ly, 0, 0, 14, 14, 64, 64, 64, 64, fadeUi(findBox != null ? 0xFFFFFFFF : overList ? 0xEEFFFFFF : 0xAAFFFFFF));
         if (findBox != null) drawList(g, mx, my);
 
+        if (ClientMap.layered()) {
+            for (int i = 0; i < Layers.MOST; i++) {
+                int y = layerY(i), color = i == ClientMap.layer() ? 0xFFF4E6CC : overLayer(i, mx, my) ? 0xE0E8DFCC : 0x80E8DFCC;
+                g.fill(LAYER_X + 1, y + 1, LAYER_X + 17, y + 4, fadeUi(0x70000000));
+                g.fill(LAYER_X, y, LAYER_X + 16, y + 3, fadeUi(color));
+                // where the player is
+                if (i == ClientMap.ownLayer()) g.fill(LAYER_X + 6, y - 4, LAYER_X + 10, y, fadeUi(0xFFE0552C));
+                if (overLayer(i, mx, my) || i == ClientMap.layer() && !overAnyLayer(mx, my)) small(g, Component.translatable("wayfarer_map.layer." + i), LAYER_X + 22, y - 2);
+            }
+        }
+
         // hints, bottom left
         String[] hints = {"export", "find", "ping", "menu", "move", "cross", "add"};
         int line = 0;
@@ -777,6 +802,21 @@ public class MapScreen extends Screen {
     }
 
     /** A compass rose and a scale, in ink, top left. The scale only means something while the map lies flat. */
+    private static final int LAYER_X = 14;
+
+    private static int layerY(int layer) {
+        return 92 + (Layers.MOST - 1 - layer) * 11;
+    }
+
+    private static boolean overLayer(int layer, double mx, double my) {
+        return mx >= LAYER_X - 4 && mx < LAYER_X + 20 && my >= layerY(layer) - 5 && my < layerY(layer) + 6;
+    }
+
+    private static boolean overAnyLayer(double mx, double my) {
+        for (int i = 0; i < Layers.MOST; i++) if (overLayer(i, mx, my)) return true;
+        return false;
+    }
+
     private void drawFurniture(GuiGraphicsExtractor g) {
         g.pose().pushMatrix();
         g.pose().translate(35, 31);
@@ -874,6 +914,12 @@ public class MapScreen extends Screen {
             setFocused(null);
         }
 
+        for (int i = 0; ClientMap.layered() && i < Layers.MOST; i++) {
+            if (!overLayer(i, mx, my)) continue;
+            ClientMap.look(i);
+            dragLength = 100;
+            return true;
+        }
         for (int i = 0; i < PinType.values().length; i++) {
             if (!overPinType(i, mx, my)) continue;
             selectedPin = i;
@@ -1145,7 +1191,7 @@ public class MapScreen extends Screen {
     }
 
     public List<String> debugState() {
-        return List.of("chunks=" + ClientMap.CHUNKS.size(), "pending=" + RegionCache.pending(),
+        return List.of("chunks=" + ClientMap.chunks().size(), "pending=" + RegionCache.pending(),
             "monsters=" + Monsters.near(centerX, centerZ), "fps=" + Minecraft.getInstance().getFps());
     }
 }

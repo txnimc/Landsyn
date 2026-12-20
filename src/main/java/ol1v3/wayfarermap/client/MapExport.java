@@ -54,10 +54,10 @@ public final class MapExport {
     }
 
     public static void start() {
-        if (working || ClientMap.CHUNKS.isEmpty()) return;
+        if (working || ClientMap.chunks().isEmpty()) return;
         int x0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
         TreeSet<Long> keys = new TreeSet<>();
-        for (long key : ClientMap.CHUNKS.keySet()) {
+        for (long key : ClientMap.chunks().keySet()) {
             int x = ChunkKey.x(key), z = ChunkKey.z(key);
             x0 = Math.min(x0, x);
             x1 = Math.max(x1, x);

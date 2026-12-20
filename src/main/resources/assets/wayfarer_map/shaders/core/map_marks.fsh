@@ -19,8 +19,16 @@ layout(location = 6) in vec4 mood;
 
 layout(location = 0) out vec4 fragColor;
 
+// Flakes in a grid of cells that repeats every 64, so whole repeats a cycle never jump.
+vec2 flake(vec2 id, float seed) {
+    vec3 q = fract(vec3(mod(id, 64.0), seed) * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.xx + q.yz) * q.zy);
+}
+
 // Small moving things drawn by the shader alone. kind.x: 1 ripple (kind.y its age, 0..1000), 2 a fire's glow, 3 smoke
-// rising, 4 a bird (kind.y its wing beat, 0..1000).
+// rising, 4 a bird (kind.y its wing beat, 0..1000), 5 ash
+// coming down over the whole sheet.
 void main() {
     vec2 p = across;
     int what = int(kind.x + 0.5);
@@ -48,6 +56,25 @@ void main() {
         float body = 1.0 - smoothstep(0.2, 1.0, abs(p.x - sway) / wide);
         float puff = texture(Sampler2, vec2(p.x * 0.12 + 0.3, up * 0.30 - GameTime * 90.0)).g;
         a = body * smoothstep(0.25, 0.75, puff) * smoothstep(0.0, 0.08, up) * (1.0 - smoothstep(0.35, 1.0, up)) * 0.8;
+    } else if (what == 5) {
+        vec2 at = gl_FragCoord.xy / ScreenSize.y;
+        for (int i = 0; i < 3; i++) {
+            float size = 13.0 + float(i) * 9.0;
+            vec2 q = at * size + vec2(GameTime * 64.0 * float(3 - i), GameTime * 64.0 * float(9 + i));
+            q.x += sin(q.y * 0.7 + float(i) * 2.1) * 0.35;
+            vec2 id = floor(q), r = flake(id, float(i) * 7.0 + 1.0), s = flake(id, float(i) * 7.0 + 3.0);
+            if (s.x < 0.45) continue;
+            vec2 d = fract(q) - 0.2 - r * 0.6;
+            float turn = GameTime * 6.2831853 * 400.0 + s.y * 6.28;
+            d.x *= 1.0 + 0.8 * abs(sin(turn));
+            float f = 1.0 - smoothstep(0.02, 0.05 + 0.05 * s.y, length(d));
+            bool glowing = s.x > 0.95;
+            f *= glowing ? 0.9 : 0.42;
+            if (f > a) {
+                a = f;
+                color = glowing ? vec3(1.0, 0.52, 0.18) : vec3(0.74, 0.68, 0.63);
+            }
+        }
     } else {
         float lift = sin(age * 6.2831853) * 0.5 + 0.15;
         float x = abs(p.x);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- The Nether can be mapped, in three layers: the lava shores, the middle caverns and the land under the roof. The map shows the one you are in, with what lies further down in the haze below it; click the three bars on the left to look at another.
+- It is painted on burnt paper: lava glowing along its shores, solid rock in hatched ink, soul sand, basalt and fungus forests, and falling ash.
+- /mapAll works there too.
+
 ## 0.5.0
 
 - Works on servers that do not have the mod: your game then keeps the map itself, in the wayfarer_map folder, one for each server and world. Structures, rumours from traders, pings and other players need the mod on the server.

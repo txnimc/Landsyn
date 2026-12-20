@@ -28,6 +28,7 @@ import ol1v3.wayfarermap.server.ChunkSampler;
 import ol1v3.wayfarermap.server.Discoveries;
 import ol1v3.wayfarermap.server.Explorer;
 import ol1v3.wayfarermap.server.Glimpses;
+import ol1v3.wayfarermap.server.Layers;
 import ol1v3.wayfarermap.server.Outskirts;
 import ol1v3.wayfarermap.server.PlayerMap;
 import org.jspecify.annotations.Nullable;
@@ -95,7 +96,8 @@ public final class LocalMap {
         if (!OUTGOING.isEmpty()) {
             List<Long> keys = new ArrayList<>();
             while (!OUTGOING.isEmpty() && keys.size() < Messages.CHUNKS_PER_PACKET) keys.add(OUTGOING.dequeueLong());
-            ClientMap.handle(Messages.chunks(map.area(dim), keys));
+            int layers = Layers.count(minecraft.level);
+            for (int i = 0; i < layers; i++) ClientMap.handle(Messages.chunks(map.area(Layers.key(dim, i, layers)), i, keys));
         }
         if (ticks % SAVE_TICKS == 0) save(true);
     }
@@ -130,7 +132,7 @@ public final class LocalMap {
     }
 
     private static boolean sameLand(Player player, Level level, PlayerMap known) {
-        var area = known.area(level.dimension().identifier().toString());
+        var area = known.area(Layers.key(level.dimension().identifier().toString(), 0, Layers.count(level)));
         int same = 0, other = 0;
         for (int dz = -3; dz <= 3; dz++) {
             for (int dx = -3; dx <= 3; dx++) {
@@ -138,7 +140,7 @@ public final class LocalMap {
                 ChunkSummary then = area.get(x, z);
                 LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
                 if (then == null || chunk == null) continue;
-                ChunkSummary now = ChunkSampler.sample(level, chunk);
+                ChunkSummary now = ChunkSampler.sheets(level, chunk)[0];
                 int off = 0;
                 for (int i = 0; i < ChunkSummary.HEIGHTS; i++) if (Math.abs((now.data[i] & 0xFF) - (then.data[i] & 0xFF)) > 1) off++;
                 if (off <= 4) same++;
@@ -152,12 +154,12 @@ public final class LocalMap {
         dim = now;
         lastMarkers = "";
         OUTGOING.clear();
-        boolean mappable = !level.dimensionType().hasCeiling();
-        ClientMap.handle(Messages.reset(dim, mappable, level.getMinY()));
-        for (long key : map.area(dim).chunks.keySet()) OUTGOING.enqueue(key);
+        int layers = Layers.count(level);
+        ClientMap.handle(Messages.reset(dim, true, level.getMinY()));
+        for (long key : map.area(Layers.key(dim, 0, layers)).chunks.keySet()) OUTGOING.enqueue(key);
         surroundings.drop();
         surroundings = new Outskirts.Surroundings();
-        if (mappable) surroundings.scan(map.area(dim), player.getBlockX() >> 4, player.getBlockZ() >> 4);
+        if (layers == 1) surroundings.scan(map.area(dim), player.getBlockX() >> 4, player.getBlockZ() >> 4);
         LongArrayList seen = new LongArrayList(map.glimpses(dim).keySet());
         if (!seen.isEmpty()) ClientMap.handle(glimpses(seen));
         pins();
@@ -178,11 +180,11 @@ public final class LocalMap {
     }
 
     private static void look(Minecraft minecraft, Player player, Level level) {
-        if (!player.isSpectator() && !level.dimensionType().hasCeiling()) {
+        if (!player.isSpectator()) {
             int radius = player.getVehicle() instanceof AbstractBoat ? MapConfig.revealRadiusSailing : MapConfig.revealRadius;
             Explorer.explore(level, map, dim, player.getBlockX(), player.getBlockZ(), radius, BUDGET, (key, isNew) -> {
                 OUTGOING.enqueue(key);
-                if (isNew) surroundings.explored(map.area(dim), ChunkKey.x(key), ChunkKey.z(key));
+                if (isNew && Layers.count(level) == 1) surroundings.explored(map.area(dim), ChunkKey.x(key), ChunkKey.z(key));
             });
             LongArrayList seen = new LongArrayList();
             Glimpses.look(player, map, dim, minecraft.options.getEffectiveRenderDistance(), seen::add);

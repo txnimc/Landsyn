@@ -35,7 +35,8 @@ public final class Messages {
         });
     }
 
-    public static MapPayload chunks(ExploredArea area, List<Long> keys) {
+    /** {@code layer}: which sheet they are on, see {@link ol1v3.wayfarermap.server.Layers}. */
+    public static MapPayload chunks(ExploredArea area, int layer, List<Long> keys) {
         Map<String, Integer> palette = new HashMap<>();
         List<String> names = new ArrayList<>();
         List<Long> known = new ArrayList<>(keys.size());
@@ -46,6 +47,7 @@ public final class Messages {
             if (palette.putIfAbsent(s.biome, names.size()) == null) names.add(s.biome);
         }
         return Msg.build(Msg.S_CHUNKS, out -> {
+            out.writeByte(layer);
             out.writeShort(names.size());
             for (String name : names) out.writeUTF(name);
             out.writeInt(known.size());

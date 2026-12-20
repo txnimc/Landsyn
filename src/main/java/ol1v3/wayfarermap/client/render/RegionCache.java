@@ -15,6 +15,7 @@ import ol1v3.wayfarermap.client.palette.BiomePalette;
 import ol1v3.wayfarermap.client.palette.Palettes;
 import ol1v3.wayfarermap.data.ChunkKey;
 import ol1v3.wayfarermap.data.ChunkSummary;
+import ol1v3.wayfarermap.server.Layers;
 
 /**
  * Painted region textures: painted on a worker thread when first seen or when their chunks change, uploaded on the
@@ -93,7 +94,10 @@ public final class RegionCache {
     private static final int MAX_JOBS = Math.clamp(Runtime.getRuntime().availableProcessors() / 3, 2, 4);
     private static final Long2ObjectLinkedOpenHashMap<Region> REGIONS = new Long2ObjectLinkedOpenHashMap<>();
     private static final LongOpenHashSet EXISTING = new LongOpenHashSet();
-    private static final ConcurrentLinkedQueue<RegionPainter.Result> DONE = new ConcurrentLinkedQueue<>();
+    private record Done(long key, RegionPainter.Result result) {
+    }
+
+    private static final ConcurrentLinkedQueue<Done> DONE = new ConcurrentLinkedQueue<>();
     private static final ExecutorService WORKERS = Executors.newFixedThreadPool(MAX_JOBS, r -> {
         Thread t = new Thread(r, "Wayfarer Map painter");
         t.setDaemon(true);
@@ -115,14 +119,24 @@ public final class RegionCache {
         return RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
     }
 
+    /** A region on the sheet that is looked at. */
+    private static long key(int rx, int rz) {
+        return key(ClientMap.layer(), rx, rz);
+    }
+
+    /** Regions lie within 18 bits, above them there is room for the sheet. */
+    private static long key(int layer, int rx, int rz) {
+        return ChunkKey.of(rx + (layer << 24), rz);
+    }
+
     /** Called for every chunk that arrives: the regions that show it (its own and, near a border, the next) repaint. */
-    public static void chunkChanged(int chunkX, int chunkZ) {
+    public static void chunkChanged(int layer, int chunkX, int chunkZ) {
         int n = RegionPainter.REGION_CHUNKS, m = RegionPainter.MARGIN;
         int rx0 = Math.floorDiv(chunkX - m, n), rx1 = Math.floorDiv(chunkX + m, n);
         int rz0 = Math.floorDiv(chunkZ - m, n), rz1 = Math.floorDiv(chunkZ + m, n);
         for (int rz = rz0; rz <= rz1; rz++) {
             for (int rx = rx0; rx <= rx1; rx++) {
-                long key = ChunkKey.of(rx, rz);
+                long key = key(layer, rx, rz);
                 EXISTING.add(key);
                 Region r = REGIONS.get(key);
                 if (r != null) r.dirty = true;
@@ -131,18 +145,18 @@ public final class RegionCache {
     }
 
     /** A chunk was explored: the hills around it stand higher, up to a few chunks away. */
-    public static void explored(int chunkX, int chunkZ) {
-        chunkChanged(chunkX, chunkZ);
+    public static void explored(int layer, int chunkX, int chunkZ) {
+        chunkChanged(layer, chunkX, chunkZ);
         int n = RegionPainter.REGION_CHUNKS, m = RegionPainter.SINK + 1;
         for (int i = 0; i < 4; i++) {
-            Region r = REGIONS.get(ChunkKey.of(Math.floorDiv(chunkX + ((i & 1) * 2 - 1) * m, n), Math.floorDiv(chunkZ + ((i >> 1) * 2 - 1) * m, n)));
+            Region r = REGIONS.get(key(layer, Math.floorDiv(chunkX + ((i & 1) * 2 - 1) * m, n), Math.floorDiv(chunkZ + ((i >> 1) * 2 - 1) * m, n)));
             if (r != null) r.dirty = true;
         }
     }
 
     /** Whether any chunk near this region is explored. */
     public static boolean exists(int rx, int rz) {
-        return EXISTING.contains(ChunkKey.of(rx, rz));
+        return EXISTING.contains(key(rx, rz));
     }
 
     public static void clear() {
@@ -151,9 +165,9 @@ public final class RegionCache {
         EXISTING.clear();
         DONE.clear();
         generation++;
-        for (long key : ClientMap.CHUNKS.keySet()) chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
-        for (long key : ClientMap.GLIMPSES.keySet()) chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
-        for (long key : ClientMap.OUTSKIRTS.keySet()) chunkChanged(ChunkKey.x(key), ChunkKey.z(key));
+        for (int i = 0; i < Layers.MOST; i++) for (long key : ClientMap.chunks(i).keySet()) chunkChanged(i, ChunkKey.x(key), ChunkKey.z(key));
+        for (long key : ClientMap.GLIMPSES.keySet()) chunkChanged(0, ChunkKey.x(key), ChunkKey.z(key));
+        for (long key : ClientMap.OUTSKIRTS.keySet()) chunkChanged(0, ChunkKey.x(key), ChunkKey.z(key));
     }
 
     /** Palettes changed (a resource pack): repaint everything, keeping the old pictures until then. */
@@ -164,10 +178,11 @@ public final class RegionCache {
     /** Once per frame before drawing: uploads finished paintings. */
     public static void beginFrame() {
         frame++;
-        RegionPainter.Result result;
+        Done done;
         int uploads = 0;
-        while (uploads < 4 && (result = DONE.poll()) != null) {
-            Region r = REGIONS.get(ChunkKey.of(result.rx(), result.rz()));
+        while (uploads < 4 && (done = DONE.poll()) != null) {
+            RegionPainter.Result result = done.result;
+            Region r = REGIONS.get(done.key);
             if (r == null) continue;
             r.painting = false;
             if (result.paint() == null) continue;
@@ -192,7 +207,7 @@ public final class RegionCache {
 
     /** The region to draw this frame (null when nothing near it is explored); starts painting it when needed. */
     public static Region get(int rx, int rz) {
-        long key = ChunkKey.of(rx, rz);
+        long key = key(rx, rz);
         if (!EXISTING.contains(key)) return null;
         Region r = REGIONS.getAndMoveToLast(key);
         if (r == null) {
@@ -201,11 +216,11 @@ public final class RegionCache {
             evict();
         }
         r.stamp = frame;
-        if (r.dirty && !r.painting && JOBS.get() < MAX_JOBS) schedule(r);
+        if (r.dirty && !r.painting && JOBS.get() < MAX_JOBS) schedule(key, r);
         return r;
     }
 
-    private static void schedule(Region r) {
+    private static void schedule(long key, Region r) {
         r.dirty = false;
         r.painting = true;
         JOBS.incrementAndGet();
@@ -220,7 +235,7 @@ public final class RegionCache {
                 result = new RegionPainter.Result(snapshot.rx(), snapshot.rz(), null, null, null, null);
             }
             JOBS.decrementAndGet();
-            if (gen == generation) DONE.add(result);
+            if (gen == generation) DONE.add(new Done(key, result));
         });
     }
 
@@ -247,7 +262,7 @@ public final class RegionCache {
             }
         }
         var level = Minecraft.getInstance().level;
-        return new RegionPainter.Snapshot(rx, rz, ClientMap.minY, level == null ? 63 : level.getSeaLevel(), chunks, palettes, glimpses, outskirts, standing);
+        return new RegionPainter.Snapshot(rx, rz, ClientMap.minY, level == null ? 63 : level.getSeaLevel(), chunks, palettes, glimpses, outskirts, standing, ClientMap.layered());
     }
 
     /** How much of its height an unexplored chunk shows: all of it next to what is explored, less further out. */
@@ -268,7 +283,7 @@ public final class RegionCache {
     public static float ground(double wx, double wz) {
         int size = RegionPainter.REGION_BLOCKS;
         int rx = (int) Math.floor(wx / size), rz = (int) Math.floor(wz / size);
-        Region r = REGIONS.get(ChunkKey.of(rx, rz));
+        Region r = REGIONS.get(key(rx, rz));
         return r == null || r.heights == null ? 0 : RegionPainter.sample(r.heights, (float) (wx - (double) rx * size), (float) (wz - (double) rz * size));
     }
 

@@ -37,10 +37,10 @@
     {"match": ["minecraft:windswept_hills", "minecraft:windswept_gravelly_hills", "minecraft:windswept_forest"], "style": "highland"},
 
     {"match": ["#minecraft:is_nether"], "style": "nether"},
-    {"match": ["minecraft:crimson_forest"], "style": "nether", "canopy": "#6e1f1f", "canopy_light": "#9a3a2c"},
-    {"match": ["minecraft:warped_forest"], "style": "nether", "canopy": "#1f4e4a", "canopy_light": "#2f7a6c", "ground": "#2c4a47"},
-    {"match": ["minecraft:soul_sand_valley"], "style": "nether", "ground": "#5a4636", "ground_dark": "#44352a"},
-    {"match": ["minecraft:basalt_deltas"], "style": "nether", "ground": "#4d4b4b", "ground_dark": "#353434"},
+    {"match": ["minecraft:crimson_forest"], "style": "nether", "ground": "#93433a", "ground_dark": "#6d2c29", "canopy": "#74191c", "canopy_light": "#a2443a"},
+    {"match": ["minecraft:warped_forest"], "style": "nether", "ground": "#4c7f76", "ground_dark": "#335c57", "canopy": "#24514c", "canopy_light": "#417b71"},
+    {"match": ["minecraft:soul_sand_valley"], "style": "nether", "ground": "#94796a", "ground_dark": "#6f584c", "sand": "#bfa793"},
+    {"match": ["minecraft:basalt_deltas"], "style": "nether", "ground": "#7b7472", "ground_dark": "#565150", "rock": "#6a6564"},
     {"match": ["#minecraft:is_end"], "style": "end"}
   ]
 }

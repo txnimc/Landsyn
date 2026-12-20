@@ -37,17 +37,21 @@ public final class RegionPainter {
      */
     private static final float PAINT_STEP = REGION_BLOCKS / (float) (REGION_BLOCKS - 1), MASK_STEP = REGION_BLOCKS / (float) (MASK - 1);
 
-    private static final int BORDER = 6;
+    private static final int BORDER = 14;
     private static final int FIELD = REGION_BLOCKS + 2 * BORDER;
 
     private static final int COAST = 0x3a2a1c;
     private static final int COAST_LIGHT = 0x837a62;
 
+    /** Under a roof: the ink of the rock, the haze over what lies further down, and lava from its crust to its shore. */
+    private static final int ROCK = 0x2b2422, ROCK_LIGHT = 0x53443b, ROCK_INK = 0x17100d, HAZE = 0x6b5145;
+    private static final int CRUST = 0x2b130d, EMBER = 0xa63f1c, GLOW = 0xe09040;
+
     /**
      * Region coordinates, the chunks around and in it (null where unexplored) and their palettes; for unexplored ones the
      * few heights known of them and how much of those shows (0: nothing is known).
      */
-    public record Snapshot(int rx, int rz, int minY, int seaLevel, ChunkSummary[] chunks, BiomePalette[] palettes, int[] glimpses, int[] outskirts, float[] standing) {
+    public record Snapshot(int rx, int rz, int minY, int seaLevel, ChunkSummary[] chunks, BiomePalette[] palettes, int[] glimpses, int[] outskirts, float[] standing, boolean roofed) {
     }
 
     public record Result(int rx, int rz, int[] paint, int[] mask, float[] heights, float[] trees) {
@@ -58,6 +62,8 @@ public final class RegionPainter {
     private final BiomePalette[] filledPalettes;
     private final int originX, originZ;
     private final float[] cell = new float[5];
+    /** Only under a roof: rock, ground further down, rock with a floor above or below it, and lava blurred wide. */
+    private float[] rocks, fars, farRocks, shores;
 
     private RegionPainter(Snapshot snapshot) {
         this.s = snapshot;
@@ -183,6 +189,23 @@ public final class RegionPainter {
         return lerp(lerp(a, b, fx), lerp(c, d, fx), fz);
     }
 
+    private static final int IS_ROCK = 0, IS_FAR = 1, IS_FAR_ROCK = 2;
+
+    private float is(int what, int cellX, int cellZ) {
+        ChunkSummary c = chunk(cellX >> 3, cellZ >> 3);
+        if (c == null) return 0;
+        boolean rock = c.surface(cellX & 7, cellZ & 7) == ChunkSummary.SURFACE_ROCK, far = c.far(cellX & 7, cellZ & 7);
+        return (what == IS_ROCK ? rock : what == IS_FAR ? far && !rock : far && rock) ? 1 : 0;
+    }
+
+    /** 0 to 1, smoothly between the 2 by 2 cells. */
+    private float amount(int what, float wx, float wz) {
+        float gx = (wx - 1) / 2f, gz = (wz - 1) / 2f;
+        int x0 = (int) Math.floor(gx), z0 = (int) Math.floor(gz);
+        float fx = smooth(gx - x0), fz = smooth(gz - z0);
+        return lerp(lerp(is(what, x0, z0), is(what, x0 + 1, z0), fx), lerp(is(what, x0, z0 + 1), is(what, x0 + 1, z0 + 1), fx), fz);
+    }
+
     private float depth(float wx, float wz) {
         float gx = (wx - 1) / 2f, gz = (wz - 1) / 2f;
         int x0 = (int) Math.floor(gx), z0 = (int) Math.floor(gz);
@@ -201,6 +224,11 @@ public final class RegionPainter {
     private Result run() {
         float[] heights = new float[FIELD * FIELD];
         float[] waters = new float[FIELD * FIELD];
+        if (s.roofed) {
+            rocks = new float[FIELD * FIELD];
+            fars = new float[FIELD * FIELD];
+            farRocks = new float[FIELD * FIELD];
+        }
         for (int z = 0; z < FIELD; z++) {
             for (int x = 0; x < FIELD; x++) {
                 float wx = originX + x - BORDER + 0.5f, wz = originZ + z - BORDER + 0.5f;
@@ -209,6 +237,10 @@ public final class RegionPainter {
                 float jx = (Noise.fbm(wx / 9f, wz / 9f, 91, 2) - 0.5f) * 3.2f;
                 float jz = (Noise.fbm(wx / 9f, wz / 9f, 92, 2) - 0.5f) * 3.2f;
                 waters[x + z * FIELD] = water(wx + jx, wz + jz);
+                if (!s.roofed) continue;
+                rocks[x + z * FIELD] = amount(IS_ROCK, wx + jx, wz + jz);
+                fars[x + z * FIELD] = amount(IS_FAR, wx + jx, wz + jz);
+                farRocks[x + z * FIELD] = amount(IS_FAR_ROCK, wx + jx, wz + jz);
             }
         }
         blur(heights, FIELD, 2);
@@ -216,6 +248,16 @@ public final class RegionPainter {
         // rounds off the staircase of diagonal shores; the 0.5 line stays where it was on straight ones
         blur(waters, FIELD, 1);
         blur(waters, FIELD, 1);
+        if (s.roofed) {
+            for (float[] f : new float[][] {rocks, fars}) {
+                blur(f, FIELD, 1);
+                blur(f, FIELD, 1);
+            }
+            blur(farRocks, FIELD, 3);
+            shores = waters.clone();
+            blur(shores, FIELD, 5);
+            blur(shores, FIELD, 5);
+        }
 
         int[] paint = new int[REGION_BLOCKS * REGION_BLOCKS];
         for (int z = 0; z < REGION_BLOCKS; z++) {
@@ -247,13 +289,20 @@ public final class RegionPainter {
         shade *= 1f - Math.min(0.25f, slope * 0.05f);
         shade = Math.clamp(shade, 0.62f, 1.3f);
 
+        float rock = 0, far = 0;
+        if (s.roofed) {
+            rock = at(rocks, FIELD, fx, fz);
+            far = at(fars, FIELD, fx, fz);
+            if (rock > 0.5f) return rockColor(wx, wz, rock, at(farRocks, FIELD, fx, fz));
+        }
+
         // biome borders wander instead of following chunk lines
         float bwx = wx + (Noise.fbm(wx / 40f, wz / 40f, 11, 2) - 0.5f) * 22f;
         float bwz = wz + (Noise.fbm(wx / 40f, wz / 40f, 12, 2) - 0.5f) * 22f;
         BiomePalette p = palette((int) Math.floor(bwx) >> 4, (int) Math.floor(bwz) >> 4);
 
         if (w > 0.5f) {
-            int color = waterColor(wx, wz, w, p);
+            int color = s.roofed ? lavaColor(wx, wz, at(shores, FIELD, fx, fz), w, far) : waterColor(wx, wz, w, p);
             int amount = (int) (255 * smoothstep(0.5f, 0.62f, w));
             return (amount << 24) | color;
         }
@@ -268,7 +317,7 @@ public final class RegionPainter {
             for (int k = 0; k < 4; k++) {
                 float ox = (k & 1) == 0 ? -1.1f : 1.1f, oz = (k & 2) == 0 ? -1.1f : 1.1f;
                 int code = surface(swx + ox, swz + oz);
-                int c = code == ChunkSummary.SURFACE_CANOPY
+                int c = s.roofed && code != ChunkSummary.SURFACE_CANOPY ? deepColor(code, wx, wz, p) : code == ChunkSummary.SURFACE_CANOPY
                     ? Colors.scale(Colors.mix(p.canopy(), p.groundDark(), 0.35f), 0.8f)
                     : landColor(code, wx, wz, h, slope, p);
                 r += (c >> 16) & 255;
@@ -279,6 +328,8 @@ public final class RegionPainter {
         }
 
         color = Colors.scale(color, shade);
+
+        if (s.roofed) return under(color, wx, wz, w, rock, far, at(shores, FIELD, fx, fz));
 
         // high ground pales a little, like distance in a painting
         if (h > 110) color = Colors.mix(color, 0xc9c5b8, Math.min(0.25f, (h - 110) / 260f));
@@ -293,6 +344,85 @@ public final class RegionPainter {
         float stroke = Noise.fbm(wx / 3f, wz / 7f, 31, 2);
         color = Colors.scale(color, 0.95f + stroke * 0.1f);
         return color; // alpha 0: no water
+    }
+
+    // ---- under a roof ----
+
+    /** Solid rock: a dark wash hatched in ink, a little lighter where one can stand above or below it. */
+    private int rockColor(float wx, float wz, float rock, float hollow) {
+        float bend = Noise.fbm(wx / 34f, wz / 34f, 151, 2) * 16f;
+        float line = (float) Math.sin((wx * 0.78f - wz + bend) * 1.15f) * 0.5f + 0.5f;
+        float worn = Noise.fbm(wx / 13f, wz / 13f, 152, 2);
+        float wash = Noise.fbm(wx / 46f, wz / 46f, 153, 3);
+        int color = Colors.mix(ROCK, ROCK_LIGHT, 0.15f + wash * 0.45f + hollow * 0.5f);
+        color = Colors.mix(color, ROCK_INK, smoothstep(0.45f, 0.85f, line) * smoothstep(0.3f, 0.6f, worn) * (0.75f - 0.35f * hollow));
+        // crossed by a second set of strokes in places
+        if (wash < 0.5f) {
+            float cross = (float) Math.sin((wx + wz * 0.7f - bend) * 1.15f) * 0.5f + 0.5f;
+            color = Colors.mix(color, ROCK_INK, smoothstep(0.6f, 0.9f, cross) * (0.5f - wash) * 1.6f * (1 - hollow));
+        }
+        return Colors.mix(color, ROCK_INK, (1 - smoothstep(0.5f, 0.8f, rock)) * 0.85f);
+    }
+
+    /** Slow lava: a dark crust far out, glowing along its shores. */
+    private int lavaColor(float wx, float wz, float shore, float w, float far) {
+        float mottle = Noise.fbm(wx / 17f, wz / 17f, 161, 3);
+        float near = 1f - smoothstep(0.45f, 0.98f, shore + (mottle - 0.5f) * 0.25f);
+        int color = Colors.mix(Colors.scale(CRUST, 0.75f + mottle * 0.6f), EMBER, (float) Math.pow(near, 1.4) * 0.95f);
+        color = Colors.mix(color, GLOW, (1 - smoothstep(0.5f, 0.78f, w)) * 0.6f + near * near * 0.12f);
+        return Colors.mix(color, HAZE, Math.min(1, far) * 0.22f);
+    }
+
+    /** What lava light, ledges and walls do to the ground beside them. */
+    private int under(int color, float wx, float wz, float w, float rock, float far, float shore) {
+        // the ground further down lies in the haze of the deep, in the shadow of the ledge above it
+        float down = smoothstep(0.45f, 0.6f, far);
+        color = Colors.mix(color, Colors.scale(color, 0.62f), (smoothstep(0.4f, 0.55f, far) - smoothstep(0.6f, 1f, far)) * 0.8f);
+        color = Colors.mix(color, HAZE, down * 0.5f);
+        // the edge of the ledge, and the foot of the rock
+        color = Colors.mix(color, COAST, smoothstep(0.12f, 0.42f, far) * (1 - down) * 0.85f);
+        color = Colors.mix(color, ROCK_INK, smoothstep(0.1f, 0.5f, rock) * 0.8f);
+        // the shore glows, behind a dark line
+        color = Colors.mix(color, EMBER, smoothstep(0.02f, 0.5f, shore) * 0.45f);
+        if (w > 0.1f) color = Colors.mix(color, ROCK_INK, smoothstep(0.1f, 0.45f, w) * 0.75f);
+        return Colors.scale(color, 0.95f + Noise.fbm(wx / 3f, wz / 7f, 31, 2) * 0.1f);
+    }
+
+    /** By the block alone, not by the biome, whose borders are only known chunk by chunk. */
+    private int deepColor(int code, float wx, float wz, BiomePalette p) {
+        switch (code) {
+            case 26: // soul sand and soil
+                float ripple = (float) Math.sin((wx * 0.5f + wz * 0.3f + Noise.fbm(wx / 20f, wz / 20f, 91, 2) * 12f) * 1.1f) * 0.5f + 0.5f;
+                return Colors.mix(0x6f584c, 0xa58d7d, ripple * 0.6f + 0.2f);
+            case 21: case 29: case 59: // basalt, blackstone: the tops of columns
+                Noise.cells(wx / 3.4f, wz / 3.4f, 171, cell);
+                int stone = Colors.scale(0x625d5c, 0.78f + 0.42f * cell[2]);
+                return cell[1] - cell[0] < 0.12f ? Colors.scale(stone, 0.6f) : stone;
+            case 2: case 30: // glowstone
+                return 0xd9a95c;
+            case 4:
+                return EMBER;
+            case ChunkSummary.SURFACE_BUILDING:
+                return Colors.mix(0x3c1d20, 0x5a2c2c, Noise.value(wx / 2f, wz / 2f, 101));
+            case ChunkSummary.SURFACE_ROCK:
+                return Colors.scale(p.groundDark(), 0.8f);
+            case 52: case 53: case 54:
+                return speckled(wx, wz, 0x943a33, 0x6b2a27, 0xbd5a48);
+            case 55: case 56: case 57: case 58:
+                return speckled(wx, wz, 0x4e756e, 0x365751, 0x769a90);
+            case 35: // netherrack
+                return speckled(wx, wz, 0x96573f, 0x6f3d2d, 0xbf9a78);
+            default:
+                return speckled(wx, wz, p.ground(), p.groundDark(), p.sand());
+        }
+    }
+
+    private static int speckled(float wx, float wz, int ground, int dark, int light) {
+        int color = Colors.mix(dark, ground, smoothstep(0.25f, 0.75f, Noise.fbm(wx / 15f, wz / 15f, 51, 3)));
+        float speck = Noise.rand((int) Math.floor(wx), (int) Math.floor(wz), 72);
+        if (speck > 0.9f) color = Colors.mix(color, light, 0.4f);
+        else if (speck < 0.07f) color = Colors.scale(color, 0.78f);
+        return color;
     }
 
     /** The biomes' water colours, flowing into each other from chunk to chunk. */
@@ -626,9 +756,9 @@ public final class RegionPainter {
                     BiomePalette p = filledPalettes[at] == null ? BiomePalette.DEFAULT : filledPalettes[at];
                     if (crownSize(p) != size) continue;
                     float id = Noise.rand(gx, gz, 74);
-                    if (canopyCover(wx, wz) <= 0.2f + id * 0.3f) continue;
+                    if (canopyCover(wx, wz) <= 0.2f + id * 0.3f || s.roofed && amount(IS_ROCK, wx, wz) > 0.4f) continue;
                     boolean conifer = p.style() == Style.TAIGA || Colors.isCold(p);
-                    int kind = conifer ? MapMesh.CONIFER : p.style() == Style.SAVANNA ? MapMesh.FLAT_TREE : MapMesh.ROUND_TREE;
+                    int kind = conifer ? MapMesh.CONIFER : p.style() == Style.SAVANNA || p.style() == Style.NETHER ? MapMesh.FLAT_TREE : MapMesh.ROUND_TREE;
                     float tall = size * (conifer ? 2.2f : 1.55f) * (0.8f + 0.45f * Noise.rand(gx, gz, 75));
                     int color = Colors.mix(p.canopy(), p.canopyLight(), 0.25f + 0.5f * Noise.rand(gx, gz, 76));
                     // it stands at the near edge of its painted crown

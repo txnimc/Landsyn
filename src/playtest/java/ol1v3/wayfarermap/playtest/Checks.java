@@ -30,8 +30,8 @@ public final class Checks implements CheckSet {
 
         ol1v3.comparator.api.Checks.registerWithArgument("map_has_chunks", arg -> {
             int want = Integer.parseInt(arg.trim());
-            return ol1v3.comparator.api.Checks.result(ClientMap.CHUNKS.size() >= want,
-                ClientMap.CHUNKS.size() + " chunks explored in " + ClientMap.dimension + " (want " + want + ")");
+            return ol1v3.comparator.api.Checks.result(ClientMap.chunks().size() >= want,
+                ClientMap.chunks().size() + " chunks explored in " + ClientMap.dimension + " (want " + want + ")");
         });
 
         // a pin of each kind near the explored area, and a revealed boss landmark through the API
@@ -82,6 +82,15 @@ public final class Checks implements CheckSet {
             Dive.hold(Float.parseFloat(arg.trim()));
             return ol1v3.comparator.api.Checks.result(possible, "dive held at " + arg.trim() + ", open sky: " + possible);
         });
+
+        // java map_layer <0..2>: looks at a layer
+        ol1v3.comparator.api.Checks.registerWithArgument("map_layer", arg -> {
+            ClientMap.look(Integer.parseInt(arg.trim()));
+            return ol1v3.comparator.api.Checks.result(ClientMap.layered(), "layer " + arg.trim() + ", the player's is " + ClientMap.ownLayer());
+        });
+        // java own_layer <0..2>: the player is in this one, and the map shows it
+        ol1v3.comparator.api.Checks.registerWithArgument("own_layer", arg -> ol1v3.comparator.api.Checks.result(
+            ClientMap.ownLayer() == Integer.parseInt(arg.trim()) && ClientMap.layer() == ClientMap.ownLayer(), "in layer " + ClientMap.ownLayer() + ", shown " + ClientMap.layer()));
 
         ol1v3.comparator.api.Checks.register("close_map", () -> {
             boolean open = Minecraft.getInstance().gui.screen() instanceof MapScreen;
@@ -269,7 +278,7 @@ public final class Checks implements CheckSet {
         });
 
         ol1v3.comparator.api.Checks.register("map_painted", () -> ol1v3.comparator.api.Checks.result(RegionCache.pending() == 0,
-            "regions still to paint: " + RegionCache.pending() + ", chunks " + ClientMap.CHUNKS.size()
+            "regions still to paint: " + RegionCache.pending() + ", chunks " + ClientMap.chunks().size()
                 + ", pins " + ClientMap.pins.size() + ", landmarks " + ClientMap.landmarks.size()));
     }
 }
