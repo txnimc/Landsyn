@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+
+- The Nether map stays flat when you zoom in: its floors and ledges made a jumble in 3D.
+
 ## 0.7.1
 
 - In creative or spectator mode, right-click the land on the map and choose "Teleport here" to be put on the ground there (in the Nether, in the layer you are looking at).
