@@ -18,6 +18,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.npc.villager.AbstractVillager;
 import net.minecraft.world.entity.npc.wanderingtrader.WanderingTrader;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -42,6 +43,11 @@ public final class Discoveries {
     static void tick(ServerPlayer player, PlayerMap map, String dim) {
         if (player.isSpectator() || !player.isAlive()) return;
         structures(player, map, dim);
+        onTheWay(player, map, dim);
+    }
+
+    /** What needs no server to notice. */
+    public static void onTheWay(Player player, PlayerMap map, String dim) {
         TreasureMaps.look(player, map, dim);
         arrivals(player, map, dim);
         vehicle(player, map, dim);
@@ -52,7 +58,7 @@ public final class Discoveries {
         }
     }
 
-    private static boolean near(ServerPlayer player, int x, int z, int distance) {
+    private static boolean near(Player player, int x, int z, int distance) {
         double dx = player.getX() - x - 0.5, dz = player.getZ() - z - 0.5;
         return dx * dx + dz * dz <= distance * distance;
     }
@@ -89,11 +95,11 @@ public final class Discoveries {
 
     // ---- rumours ----
 
-    private static void arrivals(ServerPlayer player, PlayerMap map, String dim) {
+    private static void arrivals(Player player, PlayerMap map, String dim) {
         for (Rumour rumour : List.copyOf(map.rumours)) {
             if (!rumour.dimension().equals(dim) || !near(player, rumour.x(), rumour.z(), ARRIVED)) continue;
             map.rumours.remove(rumour);
-            ServerMaps.reveal(player, new Landmark(rumour.id(), dim, rumour.x(), rumour.z(), rumour.icon(), rumour.label()));
+            map.reveal(new Landmark(rumour.id(), dim, rumour.x(), rumour.z(), rumour.icon(), rumour.label()));
         }
     }
 
@@ -141,13 +147,14 @@ public final class Discoveries {
 
     // ---- the last death ----
 
-    /** One death: the place and which death it was, since the same spot can kill twice. */
-    private static String death(ServerPlayer player, GlobalPos at) {
-        return player.getStats().getValue(net.minecraft.stats.Stats.CUSTOM.get(net.minecraft.stats.Stats.DEATHS)) + "|" + at;
+    /** One death: the place and which death it was, since the same spot can kill twice (a client cannot tell). */
+    private static String death(Player player, GlobalPos at) {
+        if (!(player instanceof ServerPlayer server)) return at.toString();
+        return server.getStats().getValue(net.minecraft.stats.Stats.CUSTOM.get(net.minecraft.stats.Stats.DEATHS)) + "|" + at;
     }
 
     /** Where the player last died in this dimension, until they have been back. */
-    static @Nullable BlockPos grave(ServerPlayer player, PlayerMap map, String dim) {
+    public static @Nullable BlockPos grave(Player player, PlayerMap map, String dim) {
         GlobalPos at = player.getLastDeathLocation().orElse(null);
         if (at == null || !at.dimension().identifier().toString().equals(dim) || map.deathSeen.equals(death(player, at))) return null;
         return at.pos();
@@ -161,7 +168,7 @@ public final class Discoveries {
         return vehicle instanceof LivingEntity ? "mount" : null;
     }
 
-    private static void vehicle(ServerPlayer player, PlayerMap map, String dim) {
+    private static void vehicle(Player player, PlayerMap map, String dim) {
         Entity vehicle = player.getRootVehicle();
         String kind = vehicle == player ? null : kind(vehicle);
         if (kind != null) {

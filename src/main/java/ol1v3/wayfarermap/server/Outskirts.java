@@ -7,7 +7,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import ol1v3.wayfarermap.WayfarerMap;
@@ -32,16 +32,16 @@ public final class Outskirts {
     });
 
     /** One player's, in the dimension they are in. */
-    static final class Surroundings {
+    public static final class Surroundings {
         /** Chunk to four heights, see {@link #pack}. */
-        final Long2IntOpenHashMap heights = new Long2IntOpenHashMap();
+        public final Long2IntOpenHashMap heights = new Long2IntOpenHashMap();
         private final LongLinkedOpenHashSet wanted = new LongLinkedOpenHashSet();
         private final ConcurrentLinkedQueue<long[]> found = new ConcurrentLinkedQueue<>();
         private volatile boolean working;
         private volatile boolean dropped;
 
         /** Looks for everything missing around all of the map, what is nearest to the player first. */
-        void scan(ExploredArea area, int chunkX, int chunkZ) {
+        public void scan(ExploredArea area, int chunkX, int chunkZ) {
             for (long key : area.chunks.keySet()) {
                 int x = ChunkKey.x(key), z = ChunkKey.z(key);
                 if (area.get(x - 1, z) == null || area.get(x + 1, z) == null || area.get(x, z - 1) == null || area.get(x, z + 1) == null) around(area, x, z);
@@ -58,7 +58,7 @@ public final class Outskirts {
         }
 
         /** A chunk was explored: what is around it is wanted next. */
-        void explored(ExploredArea area, int x, int z) {
+        public void explored(ExploredArea area, int x, int z) {
             heights.remove(ChunkKey.of(x, z));
             wanted.remove(ChunkKey.of(x, z));
             around(area, x, z);
@@ -74,17 +74,16 @@ public final class Outskirts {
             }
         }
 
-        void drop() {
+        public void drop() {
             dropped = true;
         }
 
         /** Takes in what the worker found and hands it more; returns the chunks that are new. */
-        LongArrayList work(ServerPlayer player, ExploredArea area) {
+        public LongArrayList work(Level level, ExploredArea area) {
             LongArrayList fresh = new LongArrayList();
             long[] pair;
             while ((pair = found.poll()) != null) keep(area, pair[0], (int) pair[1], fresh);
             if (working || wanted.isEmpty()) return fresh;
-            ServerLevel level = player.level();
             LongArrayList far = new LongArrayList();
             for (int i = 0; i < BATCH && !wanted.isEmpty(); i++) {
                 long key = wanted.removeFirstLong();
@@ -93,9 +92,14 @@ public final class Outskirts {
                 else keep(area, key, pack(level.getMinY(), (x, z) -> chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15), key), fresh);
             }
             if (far.isEmpty()) return fresh;
+            if (!(level instanceof ServerLevel world)) {
+                // a client has no generator: it looks again later, in case the chunk is loaded by then
+                for (long key : far) wanted.add(key);
+                return fresh;
+            }
             working = true;
-            var generator = level.getChunkSource().getGenerator();
-            var random = level.getChunkSource().randomState();
+            var generator = world.getChunkSource().getGenerator();
+            var random = world.getChunkSource().randomState();
             int minY = level.getMinY();
             WORKER.execute(() -> {
                 try {

@@ -211,6 +211,32 @@ public final class Checks implements CheckSet {
             return ol1v3.comparator.api.Checks.result(!MapExport.working() && files != null && files.length > 0, "pictures: " + java.util.Arrays.toString(files));
         });
 
+        // java map_local yes|no: whether this client keeps the map itself
+        ol1v3.comparator.api.Checks.registerWithArgument("map_local", arg -> {
+            boolean local = ol1v3.wayfarermap.client.LocalMap.running();
+            return ol1v3.comparator.api.Checks.result(local == arg.trim().equals("yes") && ClientMap.serverHasMod != local, "kept here: " + local + ", by the server: " + ClientMap.serverHasMod);
+        });
+        ol1v3.comparator.api.Checks.register("add_test_pins", () -> {
+            for (int i = 0; i < 4; i++) {
+                int type = i;
+                ClientMap.send(Msg.build(Msg.C_ADD_PIN, out -> {
+                    out.writeInt(type * 60 - 60);
+                    out.writeInt(40);
+                    out.writeByte(type);
+                    out.writeUTF("Pin " + type);
+                }));
+            }
+            return ol1v3.comparator.api.Checks.result(true, "asked for 4 pins");
+        });
+        // java local_saved <chunks>: saves the client's own map and reads the file back
+        ol1v3.comparator.api.Checks.registerWithArgument("local_saved", arg -> {
+            ol1v3.wayfarermap.client.LocalMap.save(false);
+            var file = ol1v3.wayfarermap.client.LocalMap.file();
+            var map = ol1v3.wayfarermap.server.PlayerMap.load(file);
+            int chunks = map.area(ClientMap.dimension).chunks.size();
+            return ol1v3.comparator.api.Checks.result(chunks >= Integer.parseInt(arg.trim()), file + ": " + chunks + " chunks, " + map.pins(ClientMap.dimension).size() + " pins");
+        });
+
         // moves and renames the first pin, and follows it
         ol1v3.comparator.api.Checks.register("pin_edit", () -> {
             var pin = ClientMap.pins.getFirst();

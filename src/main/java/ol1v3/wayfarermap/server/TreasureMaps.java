@@ -26,7 +26,7 @@ public final class TreasureMaps {
     private TreasureMaps() {
     }
 
-    static void look(Player player, PlayerMap map, String dim) {
+    public static void look(Player player, PlayerMap map, String dim) {
         var inventory = player.getInventory();
         for (int i = 0; i < inventory.getContainerSize(); i++) {
             ItemStack stack = inventory.getItem(i);

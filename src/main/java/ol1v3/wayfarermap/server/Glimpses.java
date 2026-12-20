@@ -1,10 +1,11 @@
 package ol1v3.wayfarermap.server;
 
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import java.util.function.LongConsumer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import ol1v3.wayfarermap.data.ChunkKey;
@@ -22,7 +23,7 @@ public final class Glimpses {
     }
 
     /** Bits 0 to 15: water in each of the 4 by 4 cells. Bits 16 to 23: the highest ground, halved, above the bottom. */
-    static int pack(ServerLevel level, LevelChunk chunk) {
+    static int pack(Level level, LevelChunk chunk) {
         int bits = 0, top = 0, minY = level.getMinY();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int i = 0; i < 16; i++) {
@@ -37,15 +38,15 @@ public final class Glimpses {
         return bits | Math.clamp(top >> 1, 0, 255) << 16;
     }
 
-    static void look(ServerPlayer player, PlayerMap map, String dim) {
-        ServerLevel level = player.level();
+    public static void look(Player player, PlayerMap map, String dim, int viewDistance, LongConsumer found) {
+        Level level = player.level();
         if (player.isSpectator() || level.dimensionType().hasCeiling()) return;
         double eyeY = player.getEyeY(), px = player.getX(), pz = player.getZ();
         if (!onHeight(level, px, eyeY, pz) || !level.canSeeSky(player.blockPosition().above())) return;
 
         ExploredArea area = map.area(dim);
         Long2IntOpenHashMap seen = map.glimpses(dim);
-        int r = Math.min(32, Math.min(player.requestedViewDistance(), level.getServer().getPlayerList().getViewDistance()));
+        int r = Math.min(32, viewDistance);
         int side = 2 * r + 1, cx0 = player.getBlockX() >> 4, cz0 = player.getBlockZ() >> 4;
         int looks = LOOKS;
         for (int n = 0; n < CHECKS && looks > 0; n++) {
@@ -60,17 +61,17 @@ public final class Glimpses {
             if (!inView(level, px, eyeY, pz, chunk)) continue;
             seen.put(key, pack(level, chunk));
             map.dirty = true;
-            ServerMaps.glimpsed(player, dim, key);
+            found.accept(key);
         }
     }
 
-    private static int ground(ServerLevel level, double x, double z) {
+    private static int ground(Level level, double x, double z) {
         int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
         LevelChunk chunk = level.getChunkSource().getChunkNow(bx >> 4, bz >> 4);
         return chunk == null ? Integer.MIN_VALUE : chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, bx & 15, bz & 15);
     }
 
-    private static boolean onHeight(ServerLevel level, double px, double eyeY, double pz) {
+    private static boolean onHeight(Level level, double px, double eyeY, double pz) {
         double sum = 0;
         int n = 0;
         for (int k = 0; k < 8; k++) {
@@ -83,7 +84,7 @@ public final class Glimpses {
     }
 
     /** Whether nothing on the way rises above the line from the eye to a little over the chunk's middle. */
-    private static boolean inView(ServerLevel level, double px, double eyeY, double pz, LevelChunk target) {
+    private static boolean inView(Level level, double px, double eyeY, double pz, LevelChunk target) {
         double tx = target.getPos().getMinBlockX() + 8, tz = target.getPos().getMinBlockZ() + 8;
         double ty = target.getHeight(Heightmap.Types.MOTION_BLOCKING, 8, 8) + 4;
         double dist = Math.sqrt((tx - px) * (tx - px) + (tz - pz) * (tz - pz));

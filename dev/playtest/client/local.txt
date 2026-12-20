@@ -1,0 +1,40 @@
+# On a server without the mod the client keeps the map itself: python dev/playtest/plain_server.py 26.4.1-fabric dev/playtest/client/local.txt
+
+hud off
+cmd gamemode creative
+cmd time set 6000
+wait 60
+java map_local yes
+cmd tp @s -100 200 0
+wait 60
+cmd tp @s 0 200 0
+wait 60
+cmd tp @s 100 200 0
+wait 60
+cmd tp @s 200 200 0
+wait 60
+cmd fill 197 198 4 200 202 4 obsidian
+cmd fill 198 199 4 199 201 4 nether_portal[axis=x]
+cmd give @s filled_map[map_decorations={"+":{type:"minecraft:red_x",x:300.0d,z:-200.0d,rotation:180.0f}}]
+wait 140
+java map_has_chunks 150
+java map_place nether_portal 1
+java map_place sketch/treasure 1
+java add_test_pins
+wait 20
+java pin_edit
+wait 10
+java pin_edited
+java open_map 60 0 1.2
+wait 160
+java map_painted
+shot local_map
+java open_map 60 0 0.5
+wait 100
+shot local_near
+close
+wait 10
+java local_saved 150
+# the next join (local_again.txt) has to find the map by the land
+cmd setworldspawn 48 90 48
+wait 10

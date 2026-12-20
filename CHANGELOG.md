@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Works on servers that do not have the mod: your game then keeps the map itself, in the wayfarer_map folder, one for each server and world. Structures, rumours from traders, pings and other players need the mod on the server.
+
 ## 0.4.0
 
 - Drag a pin to move it; right-click it to rename it, remove it, or follow it on the game's locator bar (one pin at a time).

@@ -1,0 +1,25 @@
+# Joining again: run local.txt first, then python dev/playtest/plain_server.py 26.4.1-fabric dev/playtest/client/local_again.txt --again
+
+hud off
+wait 60
+java map_local yes
+java map_has_chunks 150
+java map_place nether_portal 1
+java pin_edited
+cmd gamerule immediate_respawn true
+cmd tp @s 120 200 40
+wait 40
+cmd kill @s
+wait 60
+java map_marker grave yes
+cmd tp @s 122 200 40
+wait 30
+java map_marker grave no
+cmd execute in the_end run tp @s 0 100 0
+wait 60
+java map_has_chunks 5
+java local_saved 5
+cmd execute in overworld run tp @s 120 200 40
+wait 60
+java map_has_chunks 150
+java local_saved 150

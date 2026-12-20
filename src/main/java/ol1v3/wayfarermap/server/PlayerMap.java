@@ -3,14 +3,27 @@ package ol1v3.wayfarermap.server;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInput;
+import java.io.DataInputStream;
 import java.io.DataOutput;
+import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+import ol1v3.wayfarermap.WayfarerMap;
 import ol1v3.wayfarermap.data.ExploredArea;
 import ol1v3.wayfarermap.data.Landmark;
 import ol1v3.wayfarermap.data.ChunkSummary;
@@ -21,7 +34,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Everything the server keeps for one player's map. */
 public final class PlayerMap {
-    private static final int VERSION = 4;
+    private static final int VERSION = 5;
 
     public final Map<String, ExploredArea> areas = new HashMap<>();
     public final Map<String, List<Pin>> pins = new HashMap<>();
@@ -33,6 +46,8 @@ public final class PlayerMap {
     public String deathSeen = "";
     /** Where the last boat or mount was left; null while riding or when there is none. */
     public @Nullable Mooring mooring;
+    /** Where the player last slept; only used where the client keeps the map itself, a server knows better. */
+    public @Nullable Home home;
     public boolean visibleToOthers = true;
     public int nextPinId = 1;
     /** The pin shown on the locator bar, 0 for none. */
@@ -46,6 +61,9 @@ public final class PlayerMap {
     @Nullable Mooring riding;
     int lookCursor;
     int lastPing = -100;
+
+    public record Home(String dimension, int x, int z) {
+    }
 
     /** A boat or mount left behind; {@code kind} is boat or mount. */
     public record Mooring(String dimension, int x, int z, String kind, UUID entity) {
@@ -96,6 +114,12 @@ public final class PlayerMap {
         return rumours.add(new Rumour(id, dimension, x, z, sketchX, sketchZ, icon, label)) && change();
     }
 
+    public void reveal(Landmark landmark) {
+        landmarks.removeIf(l -> l.id().equals(landmark.id()));
+        landmarks.add(landmark);
+        dirty = true;
+    }
+
     public Long2IntOpenHashMap glimpses(String dimension) {
         return glimpses.computeIfAbsent(dimension, d -> new Long2IntOpenHashMap());
     }
@@ -110,6 +134,60 @@ public final class PlayerMap {
 
     public Long2LongOpenHashMap sampled(String dimension) {
         return sampledAt.computeIfAbsent(dimension, d -> new Long2LongOpenHashMap());
+    }
+
+    // ---- files ----
+
+    public static PlayerMap load(Path file) {
+        if (!Files.isRegularFile(file)) return new PlayerMap();
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file))))) {
+            return read(in);
+        } catch (Exception e) {
+            WayfarerMap.LOG.error("Could not read the map {}: starting a new one (the old file is kept as .broken)", file, e);
+            try {
+                Files.copy(file, file.resolveSibling(file.getFileName() + ".broken"), StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception ignored) {
+            }
+            return new PlayerMap();
+        }
+    }
+
+    /** Copies the map at once; packing and writing it can be left to another thread, in order. */
+    public void save(Path file, boolean background) {
+        ByteArrayOutputStream copy = new ByteArrayOutputStream(1 << 16);
+        try {
+            write(new DataOutputStream(copy));
+        } catch (IOException e) {
+            WayfarerMap.LOG.error("Could not save the map {}", file, e);
+            return;
+        }
+        dirty = false;
+        var done = SAVER.submit(() -> store(copy, file));
+        if (background) return;
+        try {
+            done.get();
+        } catch (Exception e) {
+            WayfarerMap.LOG.error("Could not save the map {}", file, e);
+        }
+    }
+
+    private static final ExecutorService SAVER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Wayfarer Map saving");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static void store(ByteArrayOutputStream copy, Path file) {
+        try {
+            Files.createDirectories(file.getParent());
+            Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+            try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(temp))) {
+                copy.writeTo(out);
+            }
+            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
+            WayfarerMap.LOG.error("Could not save the map {}", file, e);
+        }
     }
 
     public void write(DataOutput out) throws IOException {
@@ -151,6 +229,12 @@ public final class PlayerMap {
             out.writeLong(mooring.entity.getLeastSignificantBits());
         }
         out.writeInt(trackedPin);
+        out.writeBoolean(home != null);
+        if (home != null) {
+            out.writeUTF(home.dimension);
+            out.writeInt(home.x);
+            out.writeInt(home.z);
+        }
     }
 
     /** Maps before version 3 saw the block under the surface: the dirt below the grass. Right until walked past again. */
@@ -192,6 +276,7 @@ public final class PlayerMap {
                 map.mooring = new Mooring(in.readUTF(), in.readInt(), in.readInt(), in.readUTF(), new UUID(in.readLong(), in.readLong()));
         }
         if (version >= 4) map.trackedPin = in.readInt();
+        if (version >= 5 && in.readBoolean()) map.home = new Home(in.readUTF(), in.readInt(), in.readInt());
         return map;
     }
 }

@@ -18,11 +18,11 @@ public final class Explorer {
     private Explorer() {
     }
 
-    public static void explore(Level level, PlayerMap map, String dim, int px, int pz, int radius, Listener listener) {
+    public static void explore(Level level, PlayerMap map, String dim, int px, int pz, int radius, int budget, Listener listener) {
         ExploredArea area = map.area(dim);
         Long2LongOpenHashMap sampled = map.sampled(dim);
         long now = level.getGameTime();
-        int r = (radius >> 4) + 1, cx0 = px >> 4, cz0 = pz >> 4, budget = 48;
+        int r = (radius >> 4) + 1, cx0 = px >> 4, cz0 = pz >> 4;
         for (int dz = -r; dz <= r && budget > 0; dz++) {
             for (int dx = -r; dx <= r && budget > 0; dx++) {
                 int cx = cx0 + dx, cz = cz0 + dz;

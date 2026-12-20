@@ -52,7 +52,7 @@ public final class ChunkSampler {
                     pos.set(baseX + x, top, baseZ + z);
                     BlockState state = chunk.getBlockState(pos);
                     if (!state.getFluidState().isEmpty() && state.getFluidState().is(FluidTags.WATER)) {
-                        int floor = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z);
+                        int floor = level.isClientSide() ? floor(chunk, pos, top) : chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z);
                         depth = Math.clamp(top - floor, 1, 255);
                         code = net.minecraft.world.level.material.MapColor.WATER.id;
                     } else {
@@ -70,6 +70,13 @@ public final class ChunkSampler {
         Holder<Biome> biome = chunk.getBiome(midX, surfaceY, midZ);
         String biomeId = biome.unwrapKey().map(key -> key.identifier().toString()).orElse("minecraft:plains");
         return new ChunkSummary(biomeId, data);
+    }
+
+    /** Clients are not sent the height of the sea floor: down through the water. */
+    private static int floor(LevelChunk chunk, BlockPos.MutableBlockPos pos, int top) {
+        int y = top;
+        while (top - y < 64 && y > chunk.getMinY() && !chunk.getBlockState(pos.setY(y)).getFluidState().isEmpty()) y--;
+        return y;
     }
 
     private static int surfaceCode(Level level, BlockPos pos, BlockState state) {

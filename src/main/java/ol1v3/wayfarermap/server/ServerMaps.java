@@ -2,13 +2,7 @@ package ol1v3.wayfarermap.server;
 
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,8 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
@@ -97,7 +89,7 @@ public final class ServerMaps {
     }
 
     public static PlayerMap map(ServerPlayer player) {
-        return MAPS.computeIfAbsent(player.getUUID(), ServerMaps::load);
+        return MAPS.computeIfAbsent(player.getUUID(), id -> PlayerMap.load(file(id)));
     }
 
     // ---- ticking ----
@@ -110,7 +102,8 @@ public final class ServerMaps {
             if ((tick + player.getId()) % SAMPLE_INTERVAL == 0) {
                 explore(player);
                 Discoveries.tick(player, map(player), dimension(player));
-                Glimpses.look(player, map(player), dimension(player));
+                int view = Math.min(player.requestedViewDistance(), s.getPlayerList().getViewDistance());
+                Glimpses.look(player, map(player), dimension(player), view, key -> glimpsed(player, key));
             }
             Session session = SESSIONS.get(player.getUUID());
             if (session == null) continue;
@@ -133,7 +126,7 @@ public final class ServerMaps {
         Session session = SESSIONS.get(player.getUUID());
         Session synced = session != null && dim.equals(session.dimension) ? session : null;
         boolean sailing = player.getVehicle() instanceof AbstractBoat;
-        Explorer.explore(level, map, dim, player.getBlockX(), player.getBlockZ(), sailing ? MapConfig.revealRadiusSailing : MapConfig.revealRadius, (key, isNew) -> {
+        Explorer.explore(level, map, dim, player.getBlockX(), player.getBlockZ(), sailing ? MapConfig.revealRadiusSailing : MapConfig.revealRadius, 48, (key, isNew) -> {
             if (synced == null) return;
             synced.outgoing.enqueue(key);
             if (isNew) synced.surroundings.explored(map.area(dim), ChunkKey.x(key), ChunkKey.z(key));
@@ -197,9 +190,9 @@ public final class ServerMaps {
         sendMarkersIfChanged(player, session);
     }
 
-    static void glimpsed(ServerPlayer player, String dim, long key) {
+    private static void glimpsed(ServerPlayer player, long key) {
         Session session = SESSIONS.get(player.getUUID());
-        if (session != null && dim.equals(session.dimension)) session.glimpses.enqueue(key);
+        if (session != null && dimension(player).equals(session.dimension)) session.glimpses.enqueue(key);
     }
 
     private static void flushGlimpses(ServerPlayer player, Session session) {
@@ -221,7 +214,7 @@ public final class ServerMaps {
 
     private static void flushSurroundings(ServerPlayer player, Session session) {
         Outskirts.Surroundings around = session.surroundings;
-        var fresh = around.work(player, map(player).area(session.dimension));
+        var fresh = around.work(player.level(), map(player).area(session.dimension));
         if (fresh.isEmpty()) return;
         send(player, Msg.build(Msg.S_OUTSKIRTS, out -> {
             out.writeInt(fresh.size());
@@ -348,10 +341,7 @@ public final class ServerMaps {
     // ---- landmarks (the API) ----
 
     public static void reveal(ServerPlayer player, Landmark landmark) {
-        PlayerMap map = map(player);
-        map.landmarks.removeIf(l -> l.id().equals(landmark.id()));
-        map.landmarks.add(landmark);
-        map.dirty = true;
+        map(player).reveal(landmark);
     }
 
     public static void forget(ServerPlayer player, String id) {
@@ -409,35 +399,8 @@ public final class ServerMaps {
         return dataDir().resolve("players").resolve(id + ".dat");
     }
 
-    private static PlayerMap load(UUID id) {
-        Path file = file(id);
-        if (!Files.isRegularFile(file)) return new PlayerMap();
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file))))) {
-            return PlayerMap.read(in);
-        } catch (Exception e) {
-            WayfarerMap.LOG.error("Could not read the map of {}: starting a new one (the old file is kept as .broken)", id, e);
-            try {
-                Files.copy(file, file.resolveSibling(id + ".dat.broken"), StandardCopyOption.REPLACE_EXISTING);
-            } catch (Exception ignored) {
-            }
-            return new PlayerMap();
-        }
-    }
-
     private static void save(UUID id, PlayerMap map) {
-        if (server == null) return;
-        Path file = file(id);
-        try {
-            Files.createDirectories(file.getParent());
-            Path temp = file.resolveSibling(id + ".dat.tmp");
-            try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(Files.newOutputStream(temp))))) {
-                map.write(out);
-            }
-            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            map.dirty = false;
-        } catch (Exception e) {
-            WayfarerMap.LOG.error("Could not save the map of {}", id, e);
-        }
+        if (server != null) map.save(file(id), false);
     }
 
     // ---- helpers ----

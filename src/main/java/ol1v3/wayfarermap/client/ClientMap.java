@@ -52,6 +52,11 @@ public final class ClientMap {
     /** Bumped whenever chunks change, so screens know to look again. */
     public static int revision;
 
+    /** Whether there is a map to look at: the server's, or the client's own where the server has none. */
+    public static boolean ready() {
+        return serverHasMod || LocalMap.running();
+    }
+
     private ClientMap() {
     }
 
@@ -60,6 +65,7 @@ public final class ClientMap {
     }
 
     public static void onDisconnect() {
+        LocalMap.stop();
         serverHasMod = false;
         dimension = "";
         CHUNKS.clear();
@@ -78,10 +84,17 @@ public final class ClientMap {
     }
 
     public static void sendHello() {
-        send(Msg.build(Msg.C_HELLO, out -> out.writeInt(Msg.PROTOCOL)));
+        toServer(Msg.build(Msg.C_HELLO, out -> out.writeInt(Msg.PROTOCOL)));
+        LocalMap.waitForServer();
     }
 
+    /** To whoever keeps the map. */
     public static void send(MapPayload payload) {
+        if (serverHasMod) toServer(payload);
+        else LocalMap.handle(payload);
+    }
+
+    private static void toServer(MapPayload payload) {
         var connection = Minecraft.getInstance().getConnection();
         if (connection != null) connection.send(new ServerboundCustomPayloadPacket(payload));
     }
@@ -93,6 +106,7 @@ public final class ClientMap {
                 case Msg.S_HELLO -> {
                     in.readInt();
                     sharingAllowed = in.readBoolean();
+                    LocalMap.stop();
                     serverHasMod = true;
                 }
                 case Msg.S_RESET -> {

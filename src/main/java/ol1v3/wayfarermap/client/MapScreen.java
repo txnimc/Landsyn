@@ -609,7 +609,7 @@ public class MapScreen extends Screen {
         }
 
         if (!ClientMap.mappable) centered(g, Component.translatable("wayfarer_map.unmappable"), height / 2f);
-        else if (!ClientMap.serverHasMod) centered(g, Component.translatable("wayfarer_map.no_server"), height / 2f);
+        else if (!ClientMap.ready()) centered(g, Component.translatable("wayfarer_map.no_server"), height / 2f);
 
         drawFurniture(g);
 
@@ -633,8 +633,9 @@ public class MapScreen extends Screen {
 
         // hints, bottom left
         String[] hints = {"export", "find", "ping", "menu", "move", "cross", "add"};
-        for (int i = 0; i < hints.length; i++)
-            small(g, Component.translatable("wayfarer_map.hint." + hints[i]), 10, height - 11 - i * 9);
+        int line = 0;
+        for (String hint : hints)
+            if (ClientMap.serverHasMod || !hint.equals("ping")) small(g, Component.translatable("wayfarer_map.hint." + hint), 10, height - 11 - line++ * 9);
         Component saved = MapExport.message();
         if (saved != null) centered(g, saved, 12);
 
@@ -892,7 +893,7 @@ public class MapScreen extends Screen {
             dragLength = 100;
             return true;
         }
-        if (!ClientMap.serverHasMod || !ClientMap.mappable) return true;
+        if (!ClientMap.ready() || !ClientMap.mappable) return true;
         Pin hit = pinAt(mx, my);
         if (event.isRightMouse() && hit != null) {
             openMenu(hit, mx, my);
@@ -917,8 +918,8 @@ public class MapScreen extends Screen {
             edit(moved, (int) Math.floor(carriedX), (int) Math.floor(carriedZ), moved.label());
             return true;
         }
-        if (dragLength < 3 && nameBox == null && ClientMap.serverHasMod && ClientMap.mappable) {
-            if (event.isMiddleMouse()) {
+        if (dragLength < 3 && nameBox == null && ClientMap.ready() && ClientMap.mappable) {
+            if (event.isMiddleMouse() && ClientMap.serverHasMod) {
                 double[] at = world(event.x(), event.y());
                 ping(at[0], at[1]);
                 return true;
