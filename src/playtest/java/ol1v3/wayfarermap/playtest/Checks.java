@@ -135,6 +135,23 @@ public final class Checks implements CheckSet {
             map.keyPressed(new net.minecraft.client.input.KeyEvent(com.mojang.blaze3d.platform.InputConstants.KEY_Z, 0, com.mojang.blaze3d.platform.InputConstants.MOD_CONTROL, false));
             return ol1v3.comparator.api.Checks.result(true, ClientMap.INK.size() + " lines");
         });
+        // java teleport_click: right-click the middle of the map, then the menu's row
+        ol1v3.comparator.api.Checks.register("teleport_click", () -> {
+            if (!(Minecraft.getInstance().gui.screen() instanceof MapScreen map)) return ol1v3.comparator.api.Checks.result(false, "no map open");
+            double x = map.width / 2.0, y = map.height / 2.0;
+            map.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(x, y, new net.minecraft.client.input.MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT, 0)), false);
+            map.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(x + 10, y + 8, new net.minecraft.client.input.MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+            return ol1v3.comparator.api.Checks.result(!(Minecraft.getInstance().gui.screen() instanceof MapScreen), "map closed");
+        });
+        // java standing_near <x> <z> [<lowest y> <highest y>]: the player is on the ground there
+        ol1v3.comparator.api.Checks.registerWithArgument("standing_near", arg -> {
+            String[] a = arg.trim().split("\\s+");
+            var p = Minecraft.getInstance().player;
+            double dx = p.getX() - Double.parseDouble(a[0]), dz = p.getZ() - Double.parseDouble(a[1]);
+            boolean height = a.length < 4 || p.getY() >= Double.parseDouble(a[2]) && p.getY() <= Double.parseDouble(a[3]);
+            boolean free = p.level().getBlockState(p.blockPosition()).isAir() && p.level().getBlockState(p.blockPosition().above()).isAir();
+            return ol1v3.comparator.api.Checks.result(Math.hypot(dx, dz) < 5 && height && free && !p.level().getBlockState(p.blockPosition().below()).isAir(), "at " + p.blockPosition() + " on " + p.level().getBlockState(p.blockPosition().below()));
+        });
         ol1v3.comparator.api.Checks.register("ink_none", () -> {
             for (var line : java.util.List.copyOf(ClientMap.INK)) ClientMap.erase(line);
             return ol1v3.comparator.api.Checks.result(ClientMap.INK.isEmpty(), "rubbed out");

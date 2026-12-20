@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.world.level.levelgen.Heightmap;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -341,6 +342,38 @@ public final class ServerMaps {
         Stroke kept = !MapConfig.rules.drawing() ? null : map(player).draw(dimension(player), line);
         // none: the client takes back what it drew ahead of the answer
         for (MapPayload part : Messages.ink(kept == null ? List.of() : List.of(kept), false)) send(player, part);
+    }
+
+    /** From the map, in creative or spectator mode: onto the ground there, in that layer under a roof. */
+    public static void onTeleport(ServerPlayer player, int x, int z, int layer) {
+        if (!player.isCreative() && !player.isSpectator() || Math.abs(x) > 29_999_000 || Math.abs(z) > 29_999_000) return;
+        ServerLevel level = player.level();
+        LevelChunk chunk = level.getChunk(x >> 4, z >> 4);
+        int y;
+        if (Layers.count(level) == 1) {
+            y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) + 1;
+        } else {
+            y = Integer.MIN_VALUE;
+            int from = Math.min(layer, Layers.MOST - 1);
+            // the layer looked at first, then the ones below, then above
+            for (int tries = 0; tries < Layers.MOST && y == Integer.MIN_VALUE; tries++) {
+                int at = tries <= from ? from - tries : tries;
+                y = standing(level, chunk, x, z, Layers.bottom(level, at), Layers.bottom(level, at + 1));
+            }
+            if (y == Integer.MIN_VALUE) return;
+        }
+        player.teleportTo(level, x + 0.5, y, z + 0.5, Set.of(), player.getYRot(), player.getXRot(), true);
+    }
+
+    /** The highest spot between those heights with room to stand and no lava underfoot, or MIN_VALUE. */
+    private static int standing(ServerLevel level, LevelChunk chunk, int x, int z, int low, int high) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int y = Math.min(high, Layers.roof(level)) - 2; y > Math.max(low, level.getMinY()); y--) {
+            if (!chunk.getBlockState(pos.set(x, y, z)).isAir() || !chunk.getBlockState(pos.set(x, y + 1, z)).isAir()) continue;
+            var ground = chunk.getBlockState(pos.set(x, y - 1, z));
+            if (ground.isFaceSturdy(level, pos, net.minecraft.core.Direction.UP) && ground.getFluidState().isEmpty()) return y;
+        }
+        return Integer.MIN_VALUE;
     }
 
     public static void onErase(ServerPlayer player, int id) {

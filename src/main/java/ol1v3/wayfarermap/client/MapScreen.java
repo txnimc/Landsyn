@@ -94,7 +94,13 @@ public class MapScreen extends Screen {
     /** The small menu at a pin. */
     private @Nullable Pin menuPin;
     private int menuX, menuY;
-    private static final String[] MENU = {"rename", "track", "remove"};
+    private static final String[] MENU = {"rename", "track", "remove"}, SPOT_MENU = {"teleport"};
+    /** Where a right-click on the land opened the menu, x and z; null for none. */
+    private double @Nullable [] menuSpot;
+
+    private String[] menu() {
+        return menuSpot != null ? SPOT_MENU : MENU;
+    }
     private static final int ROW = 14, LIST_WIDTH = 168;
     /** The list of places, open while its search box is there. */
     private @Nullable EditBox findBox;
@@ -154,6 +160,7 @@ public class MapScreen extends Screen {
         cancelPin();
         closeList();
         menuPin = null;
+        menuSpot = null;
         flying = false;
         closing = true;
         opening = false;
@@ -689,6 +696,7 @@ public class MapScreen extends Screen {
         cancelPin();
         closeList();
         menuPin = null;
+        menuSpot = null;
         MapSounds.quill();
     }
 
@@ -871,7 +879,7 @@ public class MapScreen extends Screen {
         }
 
         // hints, bottom left
-        String[] hints = drawing ? new String[] {"ink_stop", "ink_undo", "ink_move", "ink_rub", "ink"} : new String[] {"export", "find", "draw", "ping", "menu", "move", "cross", "add"};
+        String[] hints = drawing ? new String[] {"ink_stop", "ink_undo", "ink_move", "ink_rub", "ink"} : creative() ? new String[] {"export", "find", "draw", "ping", "teleport", "menu", "move", "cross", "add"} : new String[] {"export", "find", "draw", "ping", "menu", "move", "cross", "add"};
         int line = 0;
         for (String hint : hints)
             if ((ClientMap.serverHasMod || !hint.equals("ping")) && (ClientMap.rules().drawing() || !hint.equals("draw"))) small(g, Component.translatable("wayfarer_map.hint." + hint), 10, height - 11 - line++ * 9);
@@ -888,14 +896,14 @@ public class MapScreen extends Screen {
             g.text(font, text, bx + 14, by + 1, fadeUi(TEXT), true);
         }
 
-        if (menuPin != null) drawMenu(g, mx, my);
+        if (menuPin != null || menuSpot != null) drawMenu(g, mx, my);
         if (nameBox != null && renaming == null && PinType.of(selectedPin) != PinType.NOTE)
             iconAt(g, pinTexture(PinType.of(selectedPin)), screenX(pendingX + 0.5, pendingZ + 0.5), screenY(pendingX + 0.5, pendingZ + 0.5), 11, 0xFFFFFFFF, 0);
     }
 
     private int menuWidth() {
         int w = 0;
-        for (String row : MENU) w = Math.max(w, font.width(menuText(row)));
+        for (String row : menu()) w = Math.max(w, font.width(menuText(row)));
         return w + 12;
     }
 
@@ -906,27 +914,46 @@ public class MapScreen extends Screen {
 
     private void openMenu(Pin pin, double mx, double my) {
         menuPin = pin;
+        menuSpot = null;
+        placeMenu(mx, my);
+    }
+
+    private void openSpotMenu(double[] at, double mx, double my) {
+        menuPin = null;
+        menuSpot = at;
+        placeMenu(mx, my);
+    }
+
+    private void placeMenu(double mx, double my) {
         menuX = Math.clamp((int) mx + 2, 4, Math.max(4, width - menuWidth() - 4));
-        menuY = Math.clamp((int) my + 2, 4, Math.max(4, height - MENU.length * ROW - 4));
+        menuY = Math.clamp((int) my + 2, 4, Math.max(4, height - menu().length * ROW - 4));
     }
 
     private void drawMenu(GuiGraphicsExtractor g, int mx, int my) {
         int w = menuWidth();
-        g.fill(menuX, menuY, menuX + w, menuY + MENU.length * ROW, fadeUi(0xC0281C12));
-        for (int i = 0; i < MENU.length; i++) {
+        String[] rows = menu();
+        g.fill(menuX, menuY, menuX + w, menuY + rows.length * ROW, fadeUi(0xC0281C12));
+        for (int i = 0; i < rows.length; i++) {
             int y = menuY + i * ROW;
             boolean over = mx >= menuX && mx < menuX + w && my >= y && my < y + ROW;
             if (over) g.fill(menuX, y, menuX + w, y + ROW, fadeUi(0x40F2EBDD));
-            g.text(font, menuText(MENU[i]), menuX + 6, y + 3, fadeUi(over ? 0xFFFFFFFF : TEXT), true);
+            g.text(font, menuText(rows[i]), menuX + 6, y + 3, fadeUi(over ? 0xFFFFFFFF : TEXT), true);
         }
     }
 
     /** True when the click was on the menu. */
     private boolean clickMenu(double mx, double my) {
         Pin pin = menuPin;
+        double[] spot = menuSpot;
+        String[] rows = menu();
         menuPin = null;
-        if (pin == null || mx < menuX || mx >= menuX + menuWidth() || my < menuY || my >= menuY + MENU.length * ROW) return false;
-        switch (MENU[(int) (my - menuY) / ROW]) {
+        menuSpot = null;
+        if (pin == null && spot == null || mx < menuX || mx >= menuX + menuWidth() || my < menuY || my >= menuY + rows.length * ROW) return false;
+        if (spot != null) {
+            teleport(spot[0], spot[1]);
+            return true;
+        }
+        switch (rows[(int) (my - menuY) / ROW]) {
             case "rename" -> rename(pin);
             case "track" -> {
                 int id = pin.id() == ClientMap.tracked ? 0 : pin.id();
@@ -1122,7 +1149,7 @@ public class MapScreen extends Screen {
         held = null;
         carrying = false;
         flying = false;
-        if (menuPin != null) {
+        if (menuPin != null || menuSpot != null) {
             clickMenu(mx, my);
             dragLength = 100;
             return true;
@@ -1198,6 +1225,9 @@ public class MapScreen extends Screen {
         Pin hit = pinAt(mx, my);
         if (event.isRightMouse() && hit != null) {
             openMenu(hit, mx, my);
+            dragLength = 100;
+        } else if (event.isRightMouse() && creative()) {
+            openSpotMenu(world(mx, my), mx, my);
             dragLength = 100;
         } else if (event.isLeftMouse() && hit != null) {
             held = hit;
@@ -1275,6 +1305,39 @@ public class MapScreen extends Screen {
             out.writeUTF(label);
         }));
         MapSounds.quill();
+    }
+
+    private static boolean creative() {
+        var player = Minecraft.getInstance().player;
+        return player != null && (player.isCreative() || player.isSpectator());
+    }
+
+    /**
+     * Puts the player on the ground at that spot, in the layer looked at under a roof, and closes the map. A server
+     * with the mod does it itself; any other only takes the game's own command, for those allowed to use it.
+     */
+    private void teleport(double x, double z) {
+        int bx = (int) Math.floor(x), bz = (int) Math.floor(z), layer = ClientMap.layer();
+        if (ClientMap.serverHasMod) {
+            ClientMap.send(Msg.build(Msg.C_TELEPORT, out -> {
+                out.writeInt(bx);
+                out.writeInt(bz);
+                out.writeByte(layer);
+            }));
+        } else {
+            var minecraft = Minecraft.getInstance();
+            var level = minecraft.level;
+            if (level == null || minecraft.getConnection() == null) return;
+            String under = ClientMap.layered() ? " under " + (Layers.bottom(level, layer + 1) - 1) : "";
+            // the game's own command puts no one on water: onto its surface, as the map knows it
+            ChunkSummary chunk = ClientMap.layered() ? null : ClientMap.chunk(bx >> 4, bz >> 4);
+            if (chunk != null && chunk.water((bx & 15) >> 1, (bz & 15) >> 1) > 0) {
+                int y = ClientMap.minY + chunk.height((bx & 15) >> 2, (bz & 15) >> 2) * 2 + 1;
+                minecraft.getConnection().sendCommand("tp @s " + bx + ".5 " + y + " " + bz + ".5");
+            } else minecraft.getConnection().sendCommand("spreadplayers " + bx + " " + bz + " 0 " + (chunk == null && !ClientMap.layered() ? 8 : 1) + under + " false @s");
+        }
+        MapSounds.close();
+        leave();
     }
 
     private void rename(Pin pin) {
@@ -1376,6 +1439,7 @@ public class MapScreen extends Screen {
         opening = false;
         flying = false;
         menuPin = null;
+        menuSpot = null;
         if (scrollY > 0 && zoom <= MIN_ZOOM) {
             // as close as paper gets: on into the world, if that is where you are looking
             if (view <= MIN_ZOOM * 1.15f && Dive.possible() && onScreen(screenX(playerX(), playerZ()), screenY(playerX(), playerZ()), width * 0.25)) goDown();
@@ -1415,8 +1479,9 @@ public class MapScreen extends Screen {
                 return super.keyPressed(event);
             }
         }
-        if (menuPin != null && event.key() == InputConstants.KEY_ESCAPE) {
+        if ((menuPin != null || menuSpot != null) && event.key() == InputConstants.KEY_ESCAPE) {
             menuPin = null;
+            menuSpot = null;
             return true;
         }
         if (drawing && event.key() == InputConstants.KEY_ESCAPE) {

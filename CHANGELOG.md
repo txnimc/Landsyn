@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- In creative or spectator mode, right-click the land on the map and choose "Teleport here" to be put on the ground there (in the Nether, in the layer you are looking at).
+
 ## 0.7.0
 
 - Draw on the map in ink (D, or the pen on the right): the line follows your hand smoothly, thins when you are quick and ends in a point. Right-click a line to rub it out, Ctrl+Z takes back the last one.

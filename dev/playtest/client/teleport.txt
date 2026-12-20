@@ -1,0 +1,27 @@
+# Teleporting from the map in creative mode, also in the Nether (any world; run nether.txt first for the Nether's map).
+
+cmd time set 6000
+cmd weather clear
+java map_server_ready
+cmd gamemode creative @a
+cmd execute in minecraft:overworld run tp @a 300 200 -150
+wait 80
+cmd execute in minecraft:overworld run tp @a 8 200 8
+wait 60
+java open_map 300 -150 1
+wait 60
+shot teleport_hints
+java teleport_click
+wait 60
+java standing_near 300 -150
+shot teleport_landed
+cmd execute in minecraft:the_nether run tp @a 8 40 8
+wait 80
+java open_map 40 30 1
+wait 40
+java teleport_click
+wait 60
+java standing_near 40 30 0 128
+cmd gamemode survival @a
+cmd execute in minecraft:overworld run tp @a 8 200 8
+wait 40

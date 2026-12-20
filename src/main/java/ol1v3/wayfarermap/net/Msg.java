@@ -37,6 +37,7 @@ public final class Msg {
     public static final int C_TRACK_PIN = 108;
     public static final int C_DRAW = 109;
     public static final int C_ERASE = 110;
+    public static final int C_TELEPORT = 111;
 
     private Msg() {
     }
