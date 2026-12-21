@@ -42,18 +42,25 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
 
     /** The parchment: a grid over the screen, so its stains lie on the tilted sheet. */
     public static Content paper(Matrix3x2f pose, MapView view, Mood mood, int width, int height, int alpha) {
+        boolean leans = view.tilt() > 0;
+        int nx = leans ? 12 : 1, ny = leans ? 24 : 1;
+        float plane = view.rise(0);
+        // each grid point once: they are each a corner of up to four cells
+        double[] at = new double[(nx + 1) * (ny + 1) * 2];
+        for (int cy = 0; cy <= ny; cy++) {
+            for (int cx = 0; cx <= nx; cx++) {
+                double[] w = view.world(width * cx / (float) nx, height * cy / (float) ny, plane);
+                at[(cx + cy * (nx + 1)) * 2] = w[0] / RegionPainter.REGION_BLOCKS;
+                at[(cx + cy * (nx + 1)) * 2 + 1] = w[1] / RegionPainter.REGION_BLOCKS;
+            }
+        }
         return out -> {
-            boolean leans = view.tilt() > 0;
-            int nx = leans ? 12 : 1, ny = leans ? 24 : 1;
-            float plane = view.rise(0);
             for (int j = 0; j < ny; j++) {
                 for (int i = 0; i < nx; i++) {
                     for (int k = 0; k < 4; k++) {
-                        int cx = i + (k >> 1), cy = j + (k == 1 || k == 2 ? 1 : 0);
+                        int cx = i + (k >> 1), cy = j + (k == 1 || k == 2 ? 1 : 0), p = (cx + cy * (nx + 1)) * 2;
                         float x = width * cx / (float) nx, y = height * cy / (float) ny;
-                        double[] at = view.world(x, y, plane);
-                        vertex(out, pose, x, y, (float) (at[0] / RegionPainter.REGION_BLOCKS), (float) (at[1] / RegionPainter.REGION_BLOCKS),
-                            255 * cx / nx, 255 * cy / ny, 0, alpha, 0, 0, LAND, 0, mood);
+                        vertex(out, pose, x, y, (float) at[p], (float) at[p + 1], 255 * cx / nx, 255 * cy / ny, 0, alpha, 0, 0, LAND, 0, mood);
                     }
                 }
             }
@@ -78,6 +85,14 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
                     cx, cy, kind, extra, mood);
             }
         };
+    }
+
+    /** The risen land is drawn from meshes on the graphics card ({@link Relief}); -Dwayfarer_map.cpuRelief=true goes back to this class's own. */
+    public static final boolean ON_GPU = !Boolean.getBoolean("wayfarer_map.cpuRelief");
+
+    /** A band of a region's risen land, drawn on the graphics card. */
+    public static Content relief(Matrix3x2f pose, MapView view, Mood mood, RegionCache.Region region, int band, TextureSetup textures, int alpha) {
+        return Relief.standIn(pose, view, mood, region, band, textures, alpha);
     }
 
     /** One region of land: a flat quad far out, else one band of its relief, the furthest first. */
@@ -181,7 +196,12 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
         };
     }
 
-    private static float grown(MapView view) {
+    /** The trees on a band of a region, drawn on the graphics card. */
+    public static Content treesOnGpu(Matrix3x2f pose, MapView view, Mood mood, RegionCache.Region region, int band, TextureSetup textures, int alpha) {
+        return Relief.treesStandIn(pose, view, mood, region, band, textures, alpha);
+    }
+
+    static float grown(MapView view) {
         return Math.clamp((view.relief() - 0.12f) / 0.6f, 0f, 1f);
     }
 

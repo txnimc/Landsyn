@@ -129,6 +129,18 @@ public class MapScreen extends Screen {
         MapSounds.open();
     }
 
+    /**
+     * Whether the open map hides the whole world, so the game need not draw it: settled, not coming or going, its paper
+     * opaque. Asked before the frame's world would be gathered; closing starts on input, before that.
+     */
+    public static boolean coversWorld() {
+        return Minecraft.getInstance().gui.screen() instanceof MapScreen map && map.alpha >= 1 && !map.opening && !map.closing && !Dive.running()
+            && !NO_SKIP;
+    }
+
+    /** -Dwayfarer_map.drawWorld=true keeps drawing the world behind the map (to compare). */
+    private static final boolean NO_SKIP = Boolean.getBoolean("wayfarer_map.drawWorld");
+
     @Override
     public boolean isPauseScreen() {
         return false;
@@ -350,6 +362,7 @@ public class MapScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g) {
         animate();
         mood = Mood.now();
+        ol1v3.wayfarermap.client.render.Relief.beginFrame();
         RegionCache.beginFrame();
         Matrix3x2f pose = new Matrix3x2f(g.pose());
         ScreenRectangle screen = new ScreenRectangle(0, 0, width, height);
@@ -439,7 +452,11 @@ public class MapScreen extends Screen {
                         if (bounds == null) continue;
                         TextureSetup textures = new TextureSetup(region.paintView(), region.maskView(), noise.view,
                             RegionCache.paintSampler(), RegionCache.maskSampler(), ProceduralTextures.repeat());
-                        submit(g, new MapMesh(MapPipelines.TERRAIN, textures, screen, bounds, trees == 0
+                        if (eye.relief() > 0 && MapMesh.ON_GPU && ol1v3.wayfarermap.client.render.Relief.working())
+                            submit(g, new MapMesh(MapPipelines.RELIEF_STAND_IN, textures, screen, bounds, trees == 0
+                                ? MapMesh.relief(pose, eye, mood, region, band, textures, opaque)
+                                : MapMesh.treesOnGpu(pose, eye, mood, region, band, textures, opaque)));
+                        else submit(g, new MapMesh(MapPipelines.TERRAIN, textures, screen, bounds, trees == 0
                             ? MapMesh.land(pose, eye, mood, region, band, width, height, opaque)
                             : MapMesh.trees(pose, eye, mood, region, band, width, height, opaque)));
                     }
@@ -601,7 +618,7 @@ public class MapScreen extends Screen {
         if (Handwriting.knows(region.name())) {
             if (Handwriting.width(region.name()) * scale < wide * 1.2f) ink(g, region.name(), midX, midY, scale, dark);
         } else {
-            label(g, Component.literal(region.name()), midX, midY - 3);
+            label(g, region.name(), midX, midY - 3);
         }
     }
 
@@ -719,10 +736,10 @@ public class MapScreen extends Screen {
             if (sketched(landmark)) {
                 int size = sketchSize();
                 drawing(g, texture, x, y - size * 0.35f * eye.relief(), size, 0xFFFFFFFF, 0);
-                if (!landmark.label().isEmpty()) label(g, Component.literal(landmark.label()), x, y + size / 2f);
+                if (!landmark.label().isEmpty()) label(g, landmark.label(), x, y + size / 2f);
             } else {
                 iconAt(g, texture, x, y, 14, 0xFFFFFFFF, 0);
-                if (!landmark.label().isEmpty()) label(g, Component.literal(landmark.label()), x, y + 9);
+                if (!landmark.label().isEmpty()) label(g, landmark.label(), x, y + 9);
             }
         }
         for (Pin pin : ClientMap.pins) {
@@ -745,7 +762,7 @@ public class MapScreen extends Screen {
             }
             iconAt(g, pinTexture(PinType.of(pin.type())), x, y, 11, pin.crossed() ? 0xB0D8CDB8 : 0xFFFFFFFF, 0);
             if (pin.crossed()) drawing(g, icon("strike"), x, y, 16, 0xFF4A1A12, 0);
-            if (!pin.label().isEmpty()) label(g, Component.literal(pin.label()), x, y + 7);
+            if (!pin.label().isEmpty()) label(g, pin.label(), x, y + 7);
         }
         if (ClientMap.mooring != null) {
             double wx = ClientMap.mooring.getX() + 0.5, wz = ClientMap.mooring.getZ() + 0.5;
@@ -756,12 +773,12 @@ public class MapScreen extends Screen {
         if (ClientMap.grave != null) {
             float x = screenX(ClientMap.grave.getX() + 0.5, ClientMap.grave.getZ() + 0.5), y = screenY(ClientMap.grave.getX() + 0.5, ClientMap.grave.getZ() + 0.5);
             iconAt(g, icon("grave"), x, y, 14, 0xFFFFFFFF, 0);
-            label(g, Component.translatable("wayfarer_map.grave"), x, y + 9);
+            label(g, net.minecraft.client.resources.language.I18n.get("wayfarer_map.grave"), x, y + 9);
         }
         for (ClientMap.OtherPlayer other : ClientMap.players) {
             float x = screenX(other.x(), other.z()), y = screenY(other.x(), other.z());
             iconAt(g, icon("other_player"), x, y, 10, 0xFFE9E2D0, other.yaw() - eye.yaw());
-            label(g, Component.literal(other.name()), x, y + 7);
+            label(g, other.name(), x, y + 7);
         }
         var player = Minecraft.getInstance().player;
         if (player != null) icon(g, "player", player.getX(), player.getZ(), 12, 0xFFFFFFFF, player.getYRot() - eye.yaw());
@@ -775,7 +792,7 @@ public class MapScreen extends Screen {
             mark(g, noises, pose, x, y, 24, 24, 1, Math.round(age * 1000), fade(0xFFF4E3BC));
             mark(g, noises, pose, x, y, 22.6f, 22.6f, 1, Math.round(age * 1000), fade(0xFF9A2E1C));
             if (player != null && !ping.name().equals(player.getGameProfile().name()))
-                label(g, Component.literal(ping.name()), x, y + 7);
+                label(g, ping.name(), x, y + 7);
         }
     }
 
@@ -810,7 +827,9 @@ public class MapScreen extends Screen {
         g.pose().popMatrix();
     }
 
-    private void label(GuiGraphicsExtractor g, Component text, float x, float y) {
+    /** A name under a mark, in the game's font (a plain string: a Component is taken apart again for every frame). */
+    private void label(GuiGraphicsExtractor g, String text, float x, float y) {
+        if (x < -200 || x > width + 200 || y < -20 || y > height + 20) return;
         int w = font.width(text);
         g.pose().pushMatrix();
         g.pose().translate(x, y);

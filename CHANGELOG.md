@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+
+- The zoomed-in 3D map is drawn by the graphics card: each piece of land and its trees are built once and kept there, instead of being rebuilt on every frame. About three times faster, with or without shaders.
+- The world is no longer drawn behind the open map, which frees the time it took for the map itself. It comes back as soon as the map starts to close.
+
 ## 0.7.3
 
 - The open map runs about three times faster with many notes and labels, and the zoomed-in 3D view makes far less garbage for the game to clean up.

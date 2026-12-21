@@ -31,6 +31,13 @@ public final class RegionCache {
         float top;
         /** From each of the four sides, see {@link #order}; made when first looked at from there. */
         private final TreeOrder[] orders = new TreeOrder[4];
+        /** Its heights on the graphics card ({@link Relief}), and the heights they were made from. */
+        com.mojang.renderpearl.api.buffers.GpuBuffer relief;
+        float[] reliefOf;
+        /** Its trees' corners on the graphics card, and their orders by side ({@link #order}). */
+        com.mojang.renderpearl.api.buffers.GpuBuffer treeMesh;
+        final com.mojang.renderpearl.api.buffers.GpuBuffer[] treeIndices = new com.mojang.renderpearl.api.buffers.GpuBuffer[4];
+        float[] treesOf;
         boolean dirty = true;
         boolean painting;
         int stamp;
@@ -63,6 +70,20 @@ public final class RegionCache {
             if (paint != null) paint.close();
             if (mask != null) mask.close();
             paint = mask = null;
+            if (relief != null) relief.close();
+            relief = null;
+            reliefOf = null;
+            closeTrees();
+            treesOf = null;
+        }
+
+        void closeTrees() {
+            if (treeMesh != null) treeMesh.close();
+            treeMesh = null;
+            for (int i = 0; i < treeIndices.length; i++) {
+                if (treeIndices[i] != null) treeIndices[i].close();
+                treeIndices[i] = null;
+            }
         }
     }
 
