@@ -40,6 +40,13 @@ public final class Sketches {
     }
 
     public static Identifier sketch(String name) {
+        // asked for every frame for every landmark: made once
+        return SKETCHES.computeIfAbsent(name, Sketches::make);
+    }
+
+    private static final Map<String, Identifier> SKETCHES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static Identifier make(String name) {
         Identifier id = name.contains(":") ? Identifier.tryParse(name) : null;
         if (id == null) id = Identifier.fromNamespaceAndPath(WayfarerMap.MOD_ID, name);
         return Identifier.fromNamespaceAndPath(id.getNamespace(), "textures/gui/sketches/" + id.getPath() + ".png");

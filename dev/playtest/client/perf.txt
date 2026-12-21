@@ -1,0 +1,172 @@
+# Performance windows (Perf.java): needs the mapped world ink.txt leaves; see <out>/perf/summary.txt
+
+cmd time set 6000
+cmd weather clear
+cmd gamemode creative @a
+java map_server_ready
+cmd tp @a 8 200 8
+wait 200
+java perf_start idle_closed
+wait 400
+java perf_stop
+
+java perf_start explore_closed
+cmd tp @a 3000 230 0
+wait 15
+cmd tp @a 3120 230 40
+wait 15
+cmd tp @a 3240 230 80
+wait 15
+cmd tp @a 3360 230 120
+wait 15
+cmd tp @a 3480 230 160
+wait 15
+cmd tp @a 3600 230 0
+wait 15
+cmd tp @a 3720 230 40
+wait 15
+cmd tp @a 3840 230 80
+wait 15
+cmd tp @a 3960 230 120
+wait 15
+cmd tp @a 4080 230 160
+wait 15
+cmd tp @a 4200 230 0
+wait 15
+cmd tp @a 4320 230 40
+wait 15
+cmd tp @a 4440 230 80
+wait 15
+cmd tp @a 4560 230 120
+wait 15
+cmd tp @a 4680 230 160
+wait 15
+cmd tp @a 4800 230 0
+wait 15
+cmd tp @a 4920 230 40
+wait 15
+cmd tp @a 5040 230 80
+wait 15
+cmd tp @a 5160 230 120
+wait 15
+cmd tp @a 5280 230 160
+wait 15
+cmd tp @a 5400 230 0
+wait 15
+cmd tp @a 5520 230 40
+wait 15
+cmd tp @a 5640 230 80
+wait 15
+cmd tp @a 5760 230 120
+wait 15
+cmd tp @a 5880 230 160
+wait 15
+cmd tp @a 6000 230 0
+wait 15
+cmd tp @a 6120 230 40
+wait 15
+cmd tp @a 6240 230 80
+wait 15
+cmd tp @a 6360 230 120
+wait 15
+cmd tp @a 6480 230 160
+wait 15
+cmd tp @a 6600 230 0
+wait 15
+cmd tp @a 6720 230 40
+wait 15
+java perf_stop
+cmd tp @a 8 200 8
+wait 200
+
+java perf_start map_flat
+java open_map 0 0 1.5
+wait 50
+java open_map 300 0 1.5
+wait 50
+java open_map 300 300 1.5
+wait 50
+java open_map 0 300 1.5
+wait 50
+java open_map -300 300 1.5
+wait 50
+java open_map -300 0 1.5
+wait 50
+java open_map -300 -300 1.5
+wait 50
+java open_map 0 -300 1.5
+wait 50
+java perf_stop
+close
+
+java perf_start map_relief
+java open_map 0 0 0.4
+wait 50
+java open_map 80 0 0.4
+wait 50
+java open_map 160 40 0.4
+wait 50
+java open_map 240 80 0.4
+wait 50
+java open_map 160 160 0.4
+wait 50
+java open_map 40 200 0.4
+wait 50
+java open_map -80 120 0.4
+wait 50
+java open_map -160 40 0.4
+wait 50
+java perf_stop
+close
+
+java perf_start map_far
+java open_map 0 0 6
+wait 60
+java open_map 800 0 6
+wait 60
+java open_map 800 800 6
+wait 60
+java open_map -800 400 6
+wait 60
+java perf_stop
+close
+wait 40
+
+java perf_start dive
+press key.wayfarer_map.open
+wait 120
+java close_map
+wait 120
+press key.wayfarer_map.open
+wait 120
+java close_map
+wait 120
+press key.wayfarer_map.open
+wait 120
+java close_map
+wait 120
+java perf_stop
+
+java perf_start map_all
+cmd mapAll
+wait 600
+java perf_stop
+java perf_file
+
+cmd execute in minecraft:the_nether run tp @a 8 100 8
+wait 200
+java perf_start nether
+java open_map 0 0 0.6
+wait 60
+java open_map 100 0 0.6
+wait 60
+java open_map 100 100 0.6
+wait 60
+java open_map 0 100 0.6
+wait 60
+java perf_stop
+close
+cmd execute in minecraft:overworld run tp @a 8 200 8
+wait 40
+java perf_file
+wait 1200

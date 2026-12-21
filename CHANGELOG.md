@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3
+
+- The open map runs about three times faster with many notes and labels, and the zoomed-in 3D view makes far less garbage for the game to clean up.
+
 ## 0.7.2
 
 - The Nether map stays flat when you zoom in: its floors and ledges made a jumble in 3D.

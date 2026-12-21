@@ -1,0 +1,18 @@
+# Same views before and after a performance change: the shots should match
+
+hud off
+cmd time set 6000
+cmd weather clear
+cmd gamemode creative @a
+cmd tp @a 8 200 8
+wait 200
+java open_map 0 0 1.5
+wait 80
+shot flat
+java open_map 80 0 0.4
+wait 80
+shot relief
+java open_map 0 0 6
+wait 80
+shot far
+close

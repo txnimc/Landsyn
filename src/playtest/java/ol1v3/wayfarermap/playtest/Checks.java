@@ -22,6 +22,7 @@ import ol1v3.wayfarermap.server.Discoveries;
 public final class Checks implements CheckSet {
     @Override
     public void register() {
+        Perf.register();
         ol1v3.comparator.api.Checks.register("platform", () -> ol1v3.comparator.api.Checks.result(Platform.get() != null,
             "platform " + (Platform.get() == null ? "missing" : Platform.get().loader())));
 

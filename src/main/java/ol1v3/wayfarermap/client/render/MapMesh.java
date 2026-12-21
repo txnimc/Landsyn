@@ -36,7 +36,8 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
 
     static void vertex(VertexConsumer out, Matrix3x2fc pose, float x, float y, float u, float v, int r, int g, int b, int a,
                                float nx, float ny, int kind, int extra, Mood mood) {
-        out.addVertexWith2DPose(pose, x, y).setColor(r, g, b, a).setUv(u, v).setUv1(kind, extra).setUv2(mood.packedA(), mood.packedB()).setNormal(nx, ny, 0);
+        // the pose by hand: addVertexWith2DPose makes a Vector2f per vertex, gigabytes a minute for the relief
+        out.addVertex(pose.m00() * x + pose.m10() * y + pose.m20(), pose.m01() * x + pose.m11() * y + pose.m21(), 0).setColor(r, g, b, a).setUv(u, v).setUv1(kind, extra).setUv2(mood.packedA(), mood.packedB()).setNormal(nx, ny, 0);
     }
 
     /** The parchment: a grid over the screen, so its stains lie on the tilted sheet. */
@@ -100,7 +101,10 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
             boolean alongZ = view.stripsAlongZ(), up = view.nearerUp();
             // along a strip, towards where the camera stands
             boolean forward = view.standing() > (alongZ ? oz : ox) + size / 2.0;
-            Strip a = new Strip(count), b = new Strip(count);
+            // kept between frames (the gui draws on the render thread only): one pair per step
+            Strip[] pair = STRIPS[Integer.numberOfTrailingZeros(step)];
+            if (pair == null) pair = STRIPS[Integer.numberOfTrailingZeros(step)] = new Strip[] {new Strip(count), new Strip(count)};
+            Strip a = pair[0], b = pair[1];
             int from = count * band / BANDS, to = count * (band + 1) / BANDS;
             a.fill(view, region, ox, oz, alongZ, (up ? from : count - from) * step, step);
             for (int j = from; j < to; j++) {
@@ -123,6 +127,8 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
     }
 
     /** The corners along one side of a strip of land, on the screen. */
+    private static final Strip[][] STRIPS = new Strip[4][];
+
     private static final class Strip {
         final float[] x, y, steep, light;
         final int[] ground;

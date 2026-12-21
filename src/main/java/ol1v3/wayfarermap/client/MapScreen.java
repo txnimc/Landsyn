@@ -821,9 +821,7 @@ public class MapScreen extends Screen {
 
     /** Handwriting on a faint wash of bare paper, so it reads over dark woods; returns its width. */
     private float ink(GuiGraphicsExtractor g, String text, float x, float y, float scale, int color) {
-        for (int i = 0; i < 8; i++)
-            Handwriting.draw(g, text, x + (float) Math.cos(i * Math.PI / 4) * 1.1f, y + (float) Math.sin(i * Math.PI / 4) * 1.1f, scale, fade(HALO));
-        return Handwriting.draw(g, text, x, y, scale, fade(color));
+        return Handwriting.draw(g, text, x, y, scale, fade(color), fade(HALO), 1.1f);
     }
 
     private void drawInterface(GuiGraphicsExtractor g) {
@@ -845,7 +843,7 @@ public class MapScreen extends Screen {
         drawFurniture(g);
 
         // pin shapes, down the right edge
-        PinType[] types = PinType.values();
+        PinType[] types = PIN_TYPES;
         for (int i = 0; i < types.length; i++) {
             int px = width - 24, y = 34 + i * 20;
             boolean selected = i == selectedPin;
@@ -971,7 +969,7 @@ public class MapScreen extends Screen {
     // ---- the list of places ----
 
     private int listButtonY() {
-        return 34 + PinType.values().length * 20 + 8;
+        return 34 + PIN_TYPES.length * 20 + 8;
     }
 
     private boolean overListButton(double mx, double my) {
@@ -1115,8 +1113,12 @@ public class MapScreen extends Screen {
     }
 
     public static Identifier icon(String name) {
-        return Identifier.fromNamespaceAndPath(WayfarerMap.MOD_ID, "textures/gui/icons/" + name + ".png");
+        return ICONS.computeIfAbsent(name, n -> Identifier.fromNamespaceAndPath(WayfarerMap.MOD_ID, "textures/gui/icons/" + n + ".png"));
     }
+
+    /** Icons are looked up every frame: each made once. */
+    private static final java.util.Map<String, Identifier> ICONS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final PinType[] PIN_TYPES = PinType.values();
 
     private static Identifier pinTexture(PinType type) {
         return icon("pin_" + type.id);
@@ -1189,7 +1191,7 @@ public class MapScreen extends Screen {
             dragLength = 100;
             return true;
         }
-        for (int i = 0; i < PinType.values().length; i++) {
+        for (int i = 0; i < PIN_TYPES.length; i++) {
             if (!overPinType(i, mx, my)) continue;
             selectedPin = i;
             drawing = false;
