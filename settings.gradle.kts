@@ -21,7 +21,7 @@ plugins {
 // Every Minecraft version x loader this mod builds for: one Gradle project per entry, named <mc>-<loader>,
 // configured by versions/<mc>-<loader>/gradle.properties. Add or remove entries here; the folder must exist.
 val targets = listOf(
-    "26.4.1-fabric", "26.4.1-neoforge", "26.1.2-fabric", "26.1.2-neoforge", "1.21.1-fabric",
+    "26.4.1-fabric", "26.4.1-neoforge", "26.1.2-fabric", "26.1.2-neoforge", "1.21.1-fabric", "1.21.1-neoforge",
     // Disabled for now; the code stays portable and the version folders are kept:
     // "1.21.1-fabric", "1.21.1-neoforge", "1.20.1-fabric", "1.20.1-forge",
 )

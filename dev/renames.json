@@ -82,5 +82,7 @@
   {"from": ".screen.keyPressed(new ol1v3.landsyn.client.legacy.KeyEvent(key.getValue(), 0, 0))", "to": ".screen.keyPressed(key.getValue(), 0, 0)", "when": "<1.21.9"},
   {"regex": "LandsynApi\\.(revealLandmark|addRumour)\\(player, (\"[^\"]*\"), player\\.level\\(\\)", "to": "LandsynApi.$1(player, $2, (net.minecraft.server.level.ServerLevel) player.level()", "when": "<1.21.6"},
   {"from": ".create(player.level(), net.minecraft.world.entity.EntitySpawnReason.COMMAND)", "to": ".create(player.level())", "when": "<1.21.2"},
-  {"from": "Minecraft.getInstance().player.connection.getWaypointManager().hasWaypoints()", "to": "true", "when": "<1.21.6"}
+  {"from": "Minecraft.getInstance().player.connection.getWaypointManager().hasWaypoints()", "to": "true", "when": "<1.21.6"},
+  {"from": "if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) ol1v3.landsyn.server.ServerNet.handle(player, payload);", "to": "if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) ol1v3.landsyn.server.ServerNet.handle(player, payload);\n                else if (context.flow().isClientbound()) ol1v3.landsyn.client.ClientMap.handle(payload);", "when": "<1.21.6", "files": "^NeoForgeEntry\\.java$"},
+  {"regex": "(?s)\\s*modBus\\.addListener\\(\\(net\\.neoforged\\.neoforge\\.client\\.network\\.event\\.RegisterClientPayloadHandlersEvent.*?\\)\\);", "to": "", "when": "<1.21.6", "files": "^NeoForgeClientEntry\\.java$"}
 ]
