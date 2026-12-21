@@ -124,12 +124,15 @@ public final class Handwriting {
             });
         }
         Matrix3x2f pose = new Matrix3x2f(g.pose()).translate(x - w * scale / 2, y).scale(scale, scale);
+        //? if >=1.21.6 {
         float pad = spread / scale + 1;
         ScreenRectangle bounds = new ScreenRectangle((int) Math.floor(-pad), (int) Math.floor(-MIDDLE - pad), (int) Math.ceil(w + CELL_W + 2 * pad),
             (int) Math.ceil(CELL_H + 2 * pad)).transformMaxBounds(pose);
         var texture = Minecraft.getInstance().getTextureManager().getTexture(TEXTURE);
         ((ol1v3.landsyn.mixin.client.GuiGraphicsExtractorAccessor) g).landsyn$renderState()
             .addGuiElement(new Letters(TextureSetup.singleTexture(texture.textureView(), texture.sampler()), pose, quads, bounds));
+        //?} else
+        /*g.drawTextured(TEXTURE, out -> new Letters(null, pose, quads, null).buildVertices(out));*/
         return w * scale;
     }
 

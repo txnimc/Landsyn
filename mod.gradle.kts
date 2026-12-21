@@ -49,3 +49,60 @@ if (t.matches("<26.4")) {
         exclude("assets/*/shaders/core/map_relief.vsh", "assets/*/shaders/core/map_trees.vsh")
     }
 }
+
+// Before 1.21.6 the map draws with the older shader instances: its shaders are rewritten for them here (plain uniforms
+// instead of uniform blocks, GLSL 150, names matched by name instead of location) under the minecraft namespace, where
+// those versions look for core shaders, with the json each one needs.
+if (t.matches("<1.21.6")) {
+    dependencies { "compileOnly"("org.jspecify:jspecify:1.0.0") }
+    val legacyShaders = layout.buildDirectory.dir("generated/legacyShaders")
+    val makeLegacyShaders = tasks.register("legacyShaders") {
+        val src = rootProject.file("src/main/resources/assets/landsyn/shaders")
+        inputs.dir(src)
+        outputs.dir(legacyShaders)
+        doLast {
+            val out = legacyShaders.get().asFile.resolve("assets/minecraft/shaders")
+            out.deleteRecursively()
+            fun convert(text: String): String = text.lines().mapNotNull { line ->
+                when {
+                    line.startsWith("#version") -> "#version 150"
+                    line.startsWith("#extension GL_ARB_separate_shader_objects") -> null
+                    line == "#include <minecraft:dynamictransforms.glsl>" -> "uniform mat4 ModelViewMat;\nuniform vec4 ColorModulator;"
+                    line == "#include <minecraft:projection.glsl>" -> "uniform mat4 ProjMat;"
+                    line == "#include <minecraft:globals.glsl>" -> "uniform vec2 ScreenSize;\nuniform float GameTime;"
+                    line.startsWith("#include <landsyn:") -> "#moj_import <landsyn_" + line.substringAfter("#include <landsyn:")
+                    else -> line.replace(Regex("""layout\(location = \d+\) """), "")
+                }
+            }.joinToString("\n")
+            src.resolve("include").listFiles()!!.forEach { f ->
+                out.resolve("include/landsyn_${f.name}").apply { parentFile.mkdirs() }.writeText(convert(f.readText()))
+            }
+            out.resolve("core").mkdirs()
+            out.resolve("core/landsyn_map.vsh").writeText(convert(src.resolve("core/map.vsh").readText()))
+            for (name in listOf("paper", "terrain", "marks", "veil")) {
+                out.resolve("core/landsyn_map_$name.fsh").writeText(convert(src.resolve("core/map_$name.fsh").readText()))
+                val samplers = (if (name == "terrain") listOf("Sampler0", "Sampler1", "Sampler2") else listOf("Sampler2"))
+                    .joinToString(", ") { "{ \"name\": \"$it\" }" }
+                out.resolve("core/landsyn_map_$name.json").writeText("""
+                    {
+                      "vertex": "landsyn_map",
+                      "fragment": "landsyn_map_$name",
+                      "samplers": [ $samplers ],
+                      "uniforms": [
+                        { "name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+                        { "name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+                        { "name": "ColorModulator", "type": "float", "count": 4, "values": [ 1.0, 1.0, 1.0, 1.0 ] },
+                        { "name": "ScreenSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+                        { "name": "GameTime", "type": "float", "count": 1, "values": [ 0.0 ] }
+                      ]
+                    }
+                """.trimIndent())
+            }
+        }
+    }
+    tasks.named<ProcessResources>("processResources") {
+        dependsOn(makeLegacyShaders)
+        from(legacyShaders)
+        exclude("assets/landsyn/shaders/**")
+    }
+}

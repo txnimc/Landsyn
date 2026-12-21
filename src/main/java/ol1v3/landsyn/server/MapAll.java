@@ -157,6 +157,7 @@ public final class MapAll {
         }
     }
 
+//? if >=1.21.2 {
     private static CompletableFuture<@Nullable Found> read(Job now, long key) {
         var map = now.level.getChunkSource().chunkMap;
         ChunkPos pos = new ChunkPos(ChunkKey.x(key), ChunkKey.z(key));
@@ -176,6 +177,45 @@ public final class MapAll {
         }, Util.backgroundExecutor());
     }
 
+//?} else {
+/*    private static CompletableFuture<@Nullable Found> read(Job now, long key) {
+        var map = now.level.getChunkSource().chunkMap;
+        ChunkPos pos = new ChunkPos(ChunkKey.x(key), ChunkKey.z(key));
+        var biomes = now.level.registryAccess().registryOrThrow(Registries.BIOME);
+        var biomeCodec = net.minecraft.world.level.chunk.PalettedContainer.codecRO(biomes.asHolderIdMap(), biomes.holderByNameCodec(),
+            net.minecraft.world.level.chunk.PalettedContainer.Strategy.SECTION_BIOMES, biomes.getHolderOrThrow(net.minecraft.world.level.biome.Biomes.PLAINS));
+        var stateCodec = net.minecraft.world.level.chunk.PalettedContainer.codecRW(Block.BLOCK_STATE_REGISTRY, net.minecraft.world.level.block.state.BlockState.CODEC,
+            net.minecraft.world.level.chunk.PalettedContainer.Strategy.SECTION_STATES, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+        return map.read(pos).thenApplyAsync(stored -> {
+            if (stored.isEmpty()) return null;
+            CompoundTag tag = map.upgradeChunkTag(now.level.dimension(), () -> now.level.getServer().overworld().getDataStorage(), stored.get(),
+                now.level.getChunkSource().getGenerator().getTypeNameForDataFixer());
+            if (net.minecraft.world.level.chunk.storage.ChunkSerializer.getChunkTypeFromTag(tag) != ChunkType.LEVELCHUNK) return null;
+            LevelChunkSection[] sections = new LevelChunkSection[now.level.getSectionsCount()];
+            net.minecraft.nbt.ListTag list = tag.getList("sections", 10);
+            for (int i = 0; i < list.size(); i++) {
+                CompoundTag section = list.getCompound(i);
+                int index = now.level.getSectionIndexFromSectionY(section.getByte("Y"));
+                if (index < 0 || index >= sections.length || !section.contains("block_states", 10)) continue;
+                var states = stateCodec.parse(net.minecraft.nbt.NbtOps.INSTANCE, section.getCompound("block_states")).result().orElse(null);
+                if (states == null) continue;
+                var biomesHere = section.contains("biomes", 10)
+                    ? biomeCodec.parse(net.minecraft.nbt.NbtOps.INSTANCE, section.getCompound("biomes")).result().orElse(null) : null;
+                if (biomesHere == null) biomesHere = new net.minecraft.world.level.chunk.PalettedContainer<>(biomes.asHolderIdMap(),
+                    biomes.getHolderOrThrow(net.minecraft.world.level.biome.Biomes.PLAINS), net.minecraft.world.level.chunk.PalettedContainer.Strategy.SECTION_BIOMES);
+                sections[index] = new LevelChunkSection(states, biomesHere);
+            }
+            LevelChunk chunk = new LevelChunk(now.level, pos, UpgradeData.EMPTY, new LevelChunkTicks<Block>(), new LevelChunkTicks<Fluid>(), 0, sections, null, null);
+            CompoundTag heights = tag.getCompound("Heightmaps");
+            for (net.minecraft.world.level.levelgen.Heightmap.Types type : net.minecraft.world.level.levelgen.Heightmap.Types.values()) {
+                if (heights.contains(type.getSerializationKey(), 12)) chunk.setHeightmap(type, heights.getLongArray(type.getSerializationKey()));
+            }
+            return new Found(key, chunk, structures(now, tag.getCompound("structures")));
+        }, Util.backgroundExecutor());
+    }
+
+*///?}
+
     /** Mines and buried halls stay for players to find. */
     private static boolean onSurface(@Nullable Structure structure) {
         return structure != null && structure.step() == GenerationStep.Decoration.SURFACE_STRUCTURES;
@@ -191,6 +231,7 @@ public final class MapAll {
         return list;
     }
 
+//? if >=1.21.2 {
     private static List<Landmark> structures(Job now, CompoundTag stored) {
         List<Landmark> list = new ArrayList<>();
         CompoundTag starts = stored.getCompoundOrEmpty("starts");
@@ -206,4 +247,25 @@ public final class MapAll {
         }
         return list;
     }
+//?} else {
+/*    private static List<Landmark> structures(Job now, CompoundTag stored) {
+        List<Landmark> list = new ArrayList<>();
+        CompoundTag starts = stored.getCompound("starts");
+        var registry = now.level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        for (String id : starts.getAllKeys()) {
+            Identifier key = Identifier.tryParse(id);
+            if (key == null || !onSurface(registry.get(key))) continue;
+            CompoundTag start = starts.getCompound(id);
+            List<BoundingBox> boxes = new ArrayList<>();
+            net.minecraft.nbt.ListTag pieces = start.getList("Children", 10);
+            for (int i = 0; i < pieces.size(); i++) {
+                int[] bb = pieces.getCompound(i).getIntArray("BB");
+                if (bb.length == 6) boxes.add(new BoundingBox(bb[0], bb[1], bb[2], bb[3], bb[4], bb[5]));
+            }
+            Optional<BoundingBox> box = BoundingBox.encapsulatingBoxes(boxes);
+            box.ifPresent(b -> list.add(Discoveries.structure(id, now.dim, new ChunkPos(start.getInt("ChunkX"), start.getInt("ChunkZ")), b)));
+        }
+        return list;
+    }
+*///?}
 }

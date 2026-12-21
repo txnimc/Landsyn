@@ -273,10 +273,15 @@ public final class ServerMaps {
     /** The bed or respawn anchor and the landmarks of this dimension, sent again whenever they change. */
     private static void sendMarkersIfChanged(ServerPlayer player, Session session) {
         String dim = dimension(player);
-        ServerPlayer.RespawnConfig respawn = player.getRespawnConfig();
         BlockPos home = null;
+        //? if >=1.21.9 {
+        ServerPlayer.RespawnConfig respawn = player.getRespawnConfig();
         if (respawn != null && respawn.respawnData().globalPos().dimension().equals(player.level().dimension()))
             home = respawn.respawnData().globalPos().pos();
+        //?} else {
+        /*if (player.getRespawnPosition() != null && player.getRespawnDimension().equals(player.level().dimension()))
+            home = player.getRespawnPosition();
+        *///?}
         List<Landmark> landmarks = new ArrayList<>();
         for (Landmark landmark : map(player).landmarks) if (landmark.dimension().equals(dim)) landmarks.add(landmark);
         List<Landmark> rumours = new ArrayList<>();

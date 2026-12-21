@@ -449,6 +449,25 @@ public final class Checks implements CheckSet {
             ClientMap.send(Msg.build(Msg.C_TRACK_PIN, out -> out.writeInt(pin.id())));
             return ol1v3.comparator.api.Checks.result(true, "asked to move " + pin);
         });
+        // java unfollow: no pin followed
+        ol1v3.comparator.api.Checks.register("unfollow", () -> {
+            ClientMap.send(Msg.build(Msg.C_TRACK_PIN, out -> out.writeInt(0)));
+            return ol1v3.comparator.api.Checks.result(true, "asked to follow nothing");
+        });
+        // java compass_target <spawn|pin>: where a compass without a lodestone points (before the locator bar)
+        ol1v3.comparator.api.Checks.registerWithArgument("compass_target", arg -> {
+            //? if <1.21.6 {
+            /*var level = Minecraft.getInstance().level;
+            var target = net.minecraft.world.item.CompassItem.getSpawnPosition(level);
+            var pin = ClientMap.pins.stream().filter(p -> p.id() == ClientMap.tracked).findFirst().orElse(null);
+            var spawn = level.getSharedSpawnPos();
+            boolean ok = arg.trim().equals("pin")
+                ? pin != null && target != null && target.pos().getX() == pin.x() && target.pos().getZ() == pin.z()
+                : target != null && target.pos().getX() == spawn.getX() && target.pos().getZ() == spawn.getZ();
+            return ol1v3.comparator.api.Checks.result(ok, "compass points to " + (target == null ? null : target.pos()) + ", followed " + pin + ", spawn " + spawn);
+            *///?} else
+            return ol1v3.comparator.api.Checks.result(true, "the locator bar shows the followed pin here");
+        });
         ol1v3.comparator.api.Checks.register("pin_edited", () -> {
             var pin = ClientMap.pins.stream().filter(p -> p.id() == ClientMap.tracked).findFirst().orElse(null);
             boolean bar = Minecraft.getInstance().player.connection.getWaypointManager().hasWaypoints();

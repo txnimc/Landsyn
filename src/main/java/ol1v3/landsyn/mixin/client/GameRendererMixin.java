@@ -16,12 +16,24 @@ public abstract class GameRendererMixin {
         // the game's own way of drawing no world, as on the title screen: nothing gathered, nothing drawn, the frame cleared
         if (ol1v3.landsyn.client.MapScreen.coversWorld()) ((GameRenderer) (Object) this).gameRenderState().shouldRenderLevel = false;
     }
-    //?} else {
+    //?} else if >=26.1 {
     /*// the world is not gathered or drawn behind the map: the first look at the level in each of these is whether to
     @org.spongepowered.asm.mixin.injection.Redirect(method = {"update", "extract", "render"}, at = @At(value = "FIELD",
         target = "Lnet/minecraft/client/Minecraft;level:Lnet/minecraft/client/multiplayer/ClientLevel;", ordinal = 0))
     private net.minecraft.client.multiplayer.ClientLevel landsyn$noWorldBehindTheMap(net.minecraft.client.Minecraft minecraft) {
         return ol1v3.landsyn.client.MapScreen.coversWorld() ? null : minecraft.level;
+    }
+    *///?} else {
+    /*// the world is not drawn behind the map: the first look at the level is whether to
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "render", at = @At(value = "FIELD",
+        target = "Lnet/minecraft/client/Minecraft;level:Lnet/minecraft/client/multiplayer/ClientLevel;", ordinal = 0))
+    private net.minecraft.client.multiplayer.ClientLevel landsyn$noWorldBehindTheMap(net.minecraft.client.Minecraft minecraft) {
+        return ol1v3.landsyn.client.MapScreen.coversWorld() ? null : minecraft.level;
+    }
+
+    @Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
+    private void landsyn$fov(net.minecraft.client.Camera camera, float partialTicks, boolean useSetting, org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Double> cir) {
+        if (Dive.running()) cir.setReturnValue((double) Dive.fov(cir.getReturnValue().floatValue()));
     }
     *///?}
 

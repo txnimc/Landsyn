@@ -41,6 +41,10 @@ public final class Explorer {
                 }
                 LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
                 if (chunk == null) continue;
+                //? if <1.21.6 {
+                /*// these versions hand out a new chunk before its neighbours' trees have grown into it
+                if (!neighboursLoaded(level, cx, cz)) continue;
+                *///?}
                 budget--;
                 sampled.put(key, now);
                 boolean changed = Layers.put(map, dim, cx, cz, ChunkSampler.sheets(level, chunk));
@@ -52,4 +56,13 @@ public final class Explorer {
             }
         }
     }
+
+    //? if <1.21.6 {
+    /*private static boolean neighboursLoaded(Level level, int cx, int cz) {
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+                if ((dx != 0 || dz != 0) && level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) return false;
+        return true;
+    }
+    *///?}
 }

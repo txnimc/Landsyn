@@ -17,8 +17,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //?} else
 /*@Mixin(Gui.class)*/
 public abstract class HudMixin {
+    //? if >=26.4 {
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
-    private void landsyn$noHud(GuiGraphicsExtractor graphics, /*? if <26.4 {*//*net.minecraft.client.DeltaTracker delta,*//*?}*/ CallbackInfo ci) {
+    private void landsyn$noHud(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+    //?} else if >=1.21.6 {
+    /*@Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
+    private void landsyn$noHud(GuiGraphicsExtractor graphics, net.minecraft.client.DeltaTracker delta, CallbackInfo ci) {
+    *///?} else {
+    /*@Inject(method = "render", at = @At("HEAD"), cancellable = true)
+    private void landsyn$noHud(net.minecraft.client.gui.GuiGraphics graphics, net.minecraft.client.DeltaTracker delta, CallbackInfo ci) {
+    *///?}
         if (Dive.running()) ci.cancel();
     }
 }

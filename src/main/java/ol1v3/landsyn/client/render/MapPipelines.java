@@ -73,7 +73,7 @@ public final class MapPipelines {
             .build();
     }
 }
-//?} else {
+//?} else if >=1.21.6 {
 /*import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
@@ -111,6 +111,21 @@ public final class MapPipelines {
             .withCull(false) // the far side of a ridge closes the gaps along it
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .build();
+    }
+}
+*///?} else {
+/*import ol1v3.landsyn.client.legacy.RenderPipeline;
+
+/// The map's shaders before 1.21.6 (see RenderPipeline there).
+public final class MapPipelines {
+    public static final RenderPipeline PAPER = new RenderPipeline("paper");
+    public static final RenderPipeline TERRAIN = new RenderPipeline("terrain");
+    public static final RenderPipeline MARKS = new RenderPipeline("marks");
+    public static final RenderPipeline VEIL = new RenderPipeline("veil");
+    /// Only drawn on 26.4 and later (Relief).
+    public static final RenderPipeline RELIEF_STAND_IN = TERRAIN;
+
+    private MapPipelines() {
     }
 }
 *///?}

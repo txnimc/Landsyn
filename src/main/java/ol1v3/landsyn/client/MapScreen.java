@@ -36,7 +36,6 @@ import ol1v3.landsyn.api.MapRegion;
 import ol1v3.landsyn.api.client.MapOverlay;
 import ol1v3.landsyn.api.client.LandsynClientApi;
 import ol1v3.landsyn.client.render.Ribbon;
-import ol1v3.landsyn.mixin.client.GuiGraphicsExtractorAccessor;
 import ol1v3.landsyn.net.Msg;
 import ol1v3.landsyn.server.Layers;
 import org.joml.Matrix3x2f;
@@ -361,7 +360,7 @@ public class MapScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g) {
-    //?} else {
+    //?} else if >=1.21.6 {
     /*private int lastMouseX, lastMouseY;
     private float lastPartial;
 
@@ -371,6 +370,23 @@ public class MapScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
+        lastPartial = partial;
+    *///?} else {
+    /*private int lastMouseX, lastMouseY;
+    private float lastPartial;
+
+    @Override
+    public void renderBackground(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float partial) {
+    }
+
+    @Override
+    public void render(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float partial) {
+        extractRenderState(new GuiGraphicsExtractor(graphics, mouseX, mouseY), mouseX, mouseY, partial);
+    }
+
+    private void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
         lastMouseX = mouseX;
         lastMouseY = mouseY;
         lastPartial = partial;
@@ -417,7 +433,10 @@ public class MapScreen extends Screen {
     }
 
     private static void submit(GuiGraphicsExtractor g, MapMesh mesh) {
-        ((GuiGraphicsExtractorAccessor) g).landsyn$renderState().addGuiElement(mesh);
+        //? if >=1.21.6 {
+        ((ol1v3.landsyn.mixin.client.GuiGraphicsExtractorAccessor) g).landsyn$renderState().addGuiElement(mesh);
+        //?} else
+        /*g.draw(mesh.pipeline(), mesh.textureSetup(), mesh::buildVertices);*/
     }
 
     private void mark(GuiGraphicsExtractor g, TextureSetup noises, Matrix3x2f pose, float x, float y, float halfW, float halfH, int kind, int extra, int argb) {
@@ -1556,6 +1575,35 @@ public class MapScreen extends Screen {
         }
         return super.keyPressed(event);
     }
+
+    //? if <1.21.9 {
+    /*private long lastClick;
+    private int lastClickButton = -1;
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        long now = net.minecraft.Util.getMillis();
+        boolean twice = button == lastClickButton && now - lastClick < 250;
+        lastClick = now;
+        lastClickButton = button;
+        return mouseClicked(new MouseButtonEvent(x, y, new ol1v3.landsyn.client.legacy.MouseButtonInfo(button, 0)), twice);
+    }
+
+    @Override
+    public boolean mouseReleased(double x, double y, int button) {
+        return mouseReleased(new MouseButtonEvent(x, y, new ol1v3.landsyn.client.legacy.MouseButtonInfo(button, 0)));
+    }
+
+    @Override
+    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        return mouseDragged(new MouseButtonEvent(x, y, new ol1v3.landsyn.client.legacy.MouseButtonInfo(button, 0)), dx, dy);
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scancode, int modifiers) {
+        return keyPressed(new KeyEvent(key, scancode, modifiers));
+    }
+    *///?}
 
     /** For the playtest: looks at a spot at a zoom. */
     public void lookAt(double x, double z, float zoom) {

@@ -1,0 +1,15 @@
+# Before the locator bar (1.21.6) a held compass points to the followed pin; without one, to spawn as ever.
+hud off
+cmd gamemode creative @a
+cmd time set 6000
+wait 60
+java map_server_ready
+java add_test_pins
+wait 20
+java unfollow
+wait 10
+java compass_target spawn
+java pin_edit
+wait 20
+java pin_edited
+java compass_target pin

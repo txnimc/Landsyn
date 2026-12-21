@@ -31,7 +31,8 @@ public abstract class CameraMixin {
     @Shadow
     protected abstract void setPosition(Vec3 position);
 
-    /** Before anything of the camera is worked out: the dive's next moment. */
+    //? if >=26.1 {
+    // Before anything of the camera is worked out: the dive's next moment.
     @Inject(method = "calculateFov", at = @At("HEAD"))
     private void landsyn$frame(float partialTicks, CallbackInfoReturnable<Float> cir) {
         Dive.frame();
@@ -44,6 +45,16 @@ public abstract class CameraMixin {
 
     @Inject(method = "alignWithEntity", at = @At("TAIL"))
     private void landsyn$dive(float partialTicks, CallbackInfo ci) {
+    //?} else {
+    /*// Before anything of the camera is worked out: the dive's next moment (the field of view: GameRendererMixin).
+    @Inject(method = "setup", at = @At("HEAD"))
+    private void landsyn$frame(net.minecraft.world.level.BlockGetter level, Entity focus, boolean detached, boolean mirrored, float partialTicks, CallbackInfo ci) {
+        Dive.frame();
+    }
+
+    @Inject(method = "setup", at = @At("TAIL"))
+    private void landsyn$dive(net.minecraft.world.level.BlockGetter level, Entity focus, boolean detachedView, boolean mirrored, float partialTicks, CallbackInfo ci) {
+    *///?}
         if (entity == null) return;
         Vec3 from = position;
         Dive.Pose pose = Dive.pose(entity, partialTicks, from, yRot, xRot);

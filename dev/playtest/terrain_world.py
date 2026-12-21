@@ -107,15 +107,19 @@ def main():
     target = sys.argv[1] if len(sys.argv) > 1 else "26.4.1-fabric"
     world = ROOT / "versions" / target / "run" / "saves" / "playtest"
     file = world / "data" / "minecraft" / "world_gen_settings.dat"
+    # before 26.1 the generator settings are in level.dat (Data.WorldGenSettings) and chunks in world/region
+    old = not file.exists()
+    if old:
+        file = world / "level.dat"
     raw = gzip.open(file).read()
     f = io.BytesIO(raw)
     rt = f.read(1)[0]
     rn = f.read(struct.unpack(">H", f.read(2))[0]).decode()
     root = read_tag(rt, f)
-    data = get(root, "data")[1]
+    data = get(get(root, "Data")[1], "WorldGenSettings")[1] if old else get(root, "data")[1]
     if len(sys.argv) > 2:
         put(data, "seed", (4, ("l", int(sys.argv[2]))))
-    put(data, "generate_structures", (1, ("b", 1)))
+    put(data, "generate_features" if old else "generate_structures", (1, ("b", 1)))
     dims = get(data, "dimensions")[1]
     over = get(dims, "minecraft:overworld")[1]
     put(over, "generator", compound(
@@ -128,7 +132,7 @@ def main():
     with gzip.open(file, "wb") as g:
         g.write(out.getvalue())
     for sub in ("region", "entities", "poi"):
-        shutil.rmtree(world / "dimensions" / "minecraft" / "overworld" / sub, ignore_errors=True)
+        shutil.rmtree((world if old else world / "dimensions" / "minecraft" / "overworld") / sub, ignore_errors=True)
     shutil.rmtree(world / "datapacks" / "terrain", ignore_errors=True)
     print(f"{world}: overworld now generates normal terrain")
 
