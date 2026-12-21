@@ -83,7 +83,7 @@ public final class Discoveries {
         var registry = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         for (Structure structure : here.keySet()) {
             StructureStart start = manager.getStructureAt(pos, structure);
-            if (start == null) continue;
+            if (start == null || start.getPieces().isEmpty()) continue;
             Identifier key = registry.getKey(structure);
             if (key == null) continue;
             String id = structureId(key.toString(), start.getChunkPos());

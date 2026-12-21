@@ -10,11 +10,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** No hand in view while the camera is out of the body, and no world at all behind a map that covers the screen. */
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
+    //? if >=26.4 {
     @Inject(method = "extract", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;extractWindow()V"))
     private void landsyn$noWorldBehindTheMap(CallbackInfo ci) {
         // the game's own way of drawing no world, as on the title screen: nothing gathered, nothing drawn, the frame cleared
         if (ol1v3.landsyn.client.MapScreen.coversWorld()) ((GameRenderer) (Object) this).gameRenderState().shouldRenderLevel = false;
     }
+    //?} else {
+    /*// the world is not gathered or drawn behind the map: the first look at the level in each of these is whether to
+    @org.spongepowered.asm.mixin.injection.Redirect(method = {"update", "extract", "render"}, at = @At(value = "FIELD",
+        target = "Lnet/minecraft/client/Minecraft;level:Lnet/minecraft/client/multiplayer/ClientLevel;", ordinal = 0))
+    private net.minecraft.client.multiplayer.ClientLevel landsyn$noWorldBehindTheMap(net.minecraft.client.Minecraft minecraft) {
+        return ol1v3.landsyn.client.MapScreen.coversWorld() ? null : minecraft.level;
+    }
+    *///?}
 
     @Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true)
     private void landsyn$noHand(CallbackInfo ci) {

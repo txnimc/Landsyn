@@ -354,12 +354,27 @@ public class MapScreen extends Screen {
 
     // ---- drawing ----
 
+    //? if >=26.4 {
     @Override
     public void extractBackground(GuiGraphicsExtractor g) {
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g) {
+    //?} else {
+    /*private int lastMouseX, lastMouseY;
+    private float lastPartial;
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
+        lastPartial = partial;
+    *///?}
         animate();
         mood = Mood.now();
         ol1v3.landsyn.client.render.Relief.beginFrame();
@@ -389,7 +404,7 @@ public class MapScreen extends Screen {
             drawInk(g, noises, pose);
             drawMarkers(g, noises, pose);
             if (ui > 0) drawInterface(g);
-            super.extractRenderState(g);
+            super.extractRenderState(g/*? if <26.4 {*//*, lastMouseX, lastMouseY, lastPartial*//*?}*/);
         } else {
             // paint the land while the map is not there yet
             RegionCache.prepare(playerX(), playerZ());

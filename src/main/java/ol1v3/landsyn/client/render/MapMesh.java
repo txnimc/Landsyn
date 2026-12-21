@@ -88,7 +88,10 @@ public record MapMesh(GuiPipeline pipeline, TextureSetup textureSetup, ScreenRec
     }
 
     /** The risen land is drawn from meshes on the graphics card ({@link Relief}); -Dlandsyn.cpuRelief=true goes back to this class's own. */
+    //? if >=26.4 {
     public static final boolean ON_GPU = !Boolean.getBoolean("landsyn.cpuRelief");
+    //?} else
+    /*public static final boolean ON_GPU = false;*/
 
     /** A band of a region's risen land, drawn on the graphics card. */
     public static Content relief(Matrix3x2f pose, MapView view, Mood mood, RegionCache.Region region, int band, TextureSetup textures, int alpha) {

@@ -3,6 +3,7 @@ package ol1v3.landsyn.mixin.client;
 import java.util.Arrays;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Options;
+//? if >=26.4
 import net.minecraft.client.renderer.state.OptionsRenderState;
 import ol1v3.landsyn.client.Dive;
 import ol1v3.landsyn.client.MapKey;
@@ -33,9 +34,11 @@ public abstract class OptionsMixin {
         keyMappings[keyMappings.length - 1] = MapKey.KEY;
     }
 
-    /** No slow fade of chunks first seen from the air, see {@link Dive#clearView}. */
+    // No slow fade of chunks first seen from the air, see Dive.clearView (before 26.4: LevelRendererMixin).
+    //? if >=26.4 {
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void landsyn$clearView(OptionsRenderState state, CallbackInfo ci) {
         if (Dive.clearView()) state.chunkSectionFadeInTime = 0;
     }
+    //?}
 }

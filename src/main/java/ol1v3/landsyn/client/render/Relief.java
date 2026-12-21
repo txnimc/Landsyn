@@ -1,5 +1,6 @@
 package ol1v3.landsyn.client.render;
 
+//? if >=26.4 {
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
@@ -13,29 +14,27 @@ import net.minecraft.client.gui.render.TextureSetup;
 import org.joml.Matrix3x2fc;
 import org.lwjgl.system.MemoryUtil;
 
-/**
- * The risen land on the graphics card. Each region's height grid is uploaded once, as it was painted; the vertex shader
- * ({@code map_relief.vsh}) projects it for the view of the moment, so a frame costs a few draws per region instead of
- * tens of thousands of corners worked out on the CPU.
- * <p>
- * The map is drawn by the game's gui renderer, which only knows vertices it is handed every frame. So a band of a
- * region goes into the gui as a stand-in (four vertices nobody sees, in its own pipeline, {@link MapPipelines#RELIEF_STAND_IN})
- * that keeps its place in the gui's order; when the gui gets to it, {@code GuiRendererMixin} draws the real thing
- * instead. The stand-ins queue what to draw in the order the gui builds them, which is the order it draws them.
- * <p>
- * The painter's order is the CPU mesh's: bands from the furthest, strips within a band from the furthest, and along a
- * strip towards where the camera stands. The grid is the same in every region, so these orders are index lists shared
- * by all of them: one for each level of detail, direction of the strips, end they come nearer from and side the camera
- * stands on. Render thread only.
- */
+/// The risen land on the graphics card. Each region's height grid is uploaded once, as it was painted; the vertex shader
+/// ({@code map_relief.vsh}) projects it for the view of the moment, so a frame costs a few draws per region instead of
+/// tens of thousands of corners worked out on the CPU.
+/// <p>
+/// The map is drawn by the game's gui renderer, which only knows vertices it is handed every frame. So a band of a
+/// region goes into the gui as a stand-in (four vertices nobody sees, in its own pipeline, {@link MapPipelines#RELIEF_STAND_IN})
+/// that keeps its place in the gui's order; when the gui gets to it, {@code GuiRendererMixin} draws the real thing
+/// instead. The stand-ins queue what to draw in the order the gui builds them, which is the order it draws them.
+/// <p>
+/// The painter's order is the CPU mesh's: bands from the furthest, strips within a band from the furthest, and along a
+/// strip towards where the camera stands. The grid is the same in every region, so these orders are index lists shared
+/// by all of them: one for each level of detail, direction of the strips, end they come nearer from and side the camera
+/// stands on. Render thread only.
 public final class Relief {
-    /** Per grid point: its place in the region and height above the sea (x, z, h), and how steep it is and how it faces the light. */
+    /// Per grid point: its place in the region and height above the sea (x, z, h), and how steep it is and how it faces the light.
     public static final VertexFormat FORMAT = VertexFormat.builder(0)
         .addAttribute("Position", GpuFormat.RGB32_FLOAT)
         .addAttribute("Normal", GpuFormat.RGBA8_SNORM)
         .build();
     private static final int VERTEX = 16;
-    /** Per corner of a tree: where it stands (x, z, the ground's height), its colour, how tall (UV0.x), its kind and seed (UV1), which corner (Normal). */
+    /// Per corner of a tree: where it stands (x, z, the ground's height), its colour, how tall (UV0.x), its kind and seed (UV1), which corner (Normal).
     public static final VertexFormat TREE_FORMAT = VertexFormat.builder(0)
         .addAttribute("Position", GpuFormat.RGB32_FLOAT)
         .addAttribute("Color", GpuFormat.RGBA8_UNORM)
@@ -44,20 +43,20 @@ public final class Relief {
         .addAttribute("Normal", GpuFormat.RGBA8_SNORM)
         .build();
     private static final int TREE_VERTEX = 32;
-    /** The push constants of {@code map_relief.vsh}: seven vec4. */
+    /// The push constants of {@code map_relief.vsh}: seven vec4.
     static final int CONSTANTS = 112;
     private static final int N = RegionPainter.HEIGHTS;
 
-    /** One band of one region, as the gui will reach it. */
+    /// One band of one region, as the gui will reach it.
     private record Draw(RegionCache.Region region, TextureSetup textures, boolean trees, int order, int band, int constants) {
     }
 
     private static final ArrayDeque<Draw> QUEUE = new ArrayDeque<>();
     private static ByteBuffer constants = MemoryUtil.memAlloc(CONSTANTS * 256).order(ByteOrder.nativeOrder());
     private static int used;
-    /** Index lists, by level of detail (step 1, 2, 4, 8) and order (8): see {@link #order}. */
+    /// Index lists, by level of detail (step 1, 2, 4, 8) and order (8): see {@link #order}.
     private static final GpuBuffer[][] INDICES = new GpuBuffer[4][8];
-    /** Where in each list a band begins, and the last one ends, in indices. */
+    /// Where in each list a band begins, and the last one ends, in indices.
     private static final int[][][] BANDS = new int[4][8][];
 
     private Relief() {
@@ -65,7 +64,7 @@ public final class Relief {
 
     private static boolean failed;
 
-    /** Whether the graphics card's way works here: once a pipeline fails to compile, the map goes back to the CPU's. */
+    /// Whether the graphics card's way works here: once a pipeline fails to compile, the map goes back to the CPU's.
     public static boolean working() {
         return !failed;
     }
@@ -81,18 +80,18 @@ public final class Relief {
         }
     }
 
-    /** At the start of the map's frame: what the last frame queued has all been drawn. */
+    /// At the start of the map's frame: what the last frame queued has all been drawn.
     public static void beginFrame() {
         QUEUE.clear();
         used = 0;
     }
 
-    /** The level of detail for a zoom, in cells of the height grid: the CPU mesh's. */
+    /// The level of detail for a zoom, in cells of the height grid: the CPU mesh's.
     static int step(float zoom) {
         return zoom > 1.2f ? 8 : zoom > 0.62f ? 4 : zoom > 0.5f ? 2 : 1;
     }
 
-    /** Which painter's order a region needs in this view. */
+    /// Which painter's order a region needs in this view.
     static int order(MapView view, RegionCache.Region region) {
         int size = RegionPainter.REGION_BLOCKS;
         boolean alongZ = view.stripsAlongZ();
@@ -101,10 +100,8 @@ public final class Relief {
         return (alongZ ? 4 : 0) | (view.nearerUp() ? 2 : 0) | (forward ? 1 : 0);
     }
 
-    /**
-     * The stand-in for a band of a region: queues the real draw when the gui builds it. The view goes in now, as the
-     * shader's push constants.
-     */
+    /// The stand-in for a band of a region: queues the real draw when the gui builds it. The view goes in now, as the
+    /// shader's push constants.
     static MapMesh.Content standIn(Matrix3x2fc pose, MapView view, Mood mood, RegionCache.Region region, int band, TextureSetup textures, int alpha) {
         mesh(region);
         int at = constants(pose, view, mood, region, alpha);
@@ -112,7 +109,7 @@ public final class Relief {
         return standIn(draw);
     }
 
-    /** The stand-in for the trees on a band of a region, as {@link #standIn} for its land. */
+    /// The stand-in for the trees on a band of a region, as {@link #standIn} for its land.
     static MapMesh.Content treesStandIn(Matrix3x2fc pose, MapView view, Mood mood, RegionCache.Region region, int band, TextureSetup textures, int alpha) {
         treeMesh(region);
         int at = constants(pose, view, mood, region, alpha);
@@ -156,12 +153,12 @@ public final class Relief {
         return at;
     }
 
-    /** For the gui renderer: the next {@code count} queued bands are not to be drawn. */
+    /// For the gui renderer: the next {@code count} queued bands are not to be drawn.
     public static void skip(int count) {
         for (int i = 0; i < count; i++) QUEUE.poll();
     }
 
-    /** For the gui renderer: draws the next {@code count} queued bands into its pass. */
+    /// For the gui renderer: draws the next {@code count} queued bands into its pass.
     public static void execute(RenderPass pass, int count) {
         boolean first = true;
         for (int i = 0; i < count; i++) {
@@ -218,7 +215,7 @@ public final class Relief {
 
     // ---- the trees of a region ----
 
-    /** Makes the region's tree corners when its trees are new. */
+    /// Makes the region's tree corners when its trees are new.
     static void treeMesh(RegionCache.Region region) {
         float[] trees = region.trees, heights = region.heights;
         if (trees == null || heights == null || region.treesOf == trees) return;
@@ -251,7 +248,7 @@ public final class Relief {
         }
     }
 
-    /** The trees in an order (furthest first), as quads cut the gui's way. */
+    /// The trees in an order (furthest first), as quads cut the gui's way.
     private static GpuBuffer treeIndices(RegionCache.Region region, RegionCache.TreeOrder order) {
         int count = order.trees().length;
         IndexType type = IndexType.least(region.trees.length / RegionPainter.TREE * 4);
@@ -276,7 +273,7 @@ public final class Relief {
 
     // ---- the grid of a region ----
 
-    /** Makes the region's mesh when its heights are new. */
+    /// Makes the region's mesh when its heights are new.
     static void mesh(RegionCache.Region region) {
         float[] heights = region.heights;
         if (heights == null || region.reliefOf == heights) return;
@@ -342,8 +339,33 @@ public final class Relief {
         return made;
     }
 
-    /** The vertex of a grid point: {@code cell} across the strips, {@code along} them. */
+    /// The vertex of a grid point: {@code cell} across the strips, {@code along} them.
     private static int point(boolean alongZ, int cell, int along) {
         return alongZ ? cell + along * N : along + cell * N;
     }
 }
+//?} else {
+/*import net.minecraft.client.gui.render.TextureSetup;
+import org.joml.Matrix3x2fc;
+
+/// Before 26.4 the relief is drawn the CPU's way (MapMesh): the graphics card's way needs 26.4's push constants.
+public final class Relief {
+    private Relief() {
+    }
+
+    public static boolean working() {
+        return false;
+    }
+
+    public static void beginFrame() {
+    }
+
+    static MapMesh.Content standIn(Matrix3x2fc pose, MapView view, Mood mood, RegionCache.Region region, int band, TextureSetup textures, int alpha) {
+        throw new UnsupportedOperationException();
+    }
+
+    static MapMesh.Content treesStandIn(Matrix3x2fc pose, MapView view, Mood mood, RegionCache.Region region, int band, TextureSetup textures, int alpha) {
+        throw new UnsupportedOperationException();
+    }
+}
+*///?}

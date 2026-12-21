@@ -38,3 +38,14 @@ t.optional("deps.fabric_api_min")?.let { min ->
         }
     }
 }
+
+// Shaders are written for 26.4 (`#include`); older versions import with `#moj_import`. The relief and tree shaders use
+// 26.4's push constants and are only used there.
+if (t.matches("<26.4")) {
+    tasks.named<ProcessResources>("processResources") {
+        filesMatching(listOf("assets/*/shaders/**/*.vsh", "assets/*/shaders/**/*.fsh", "assets/*/shaders/**/*.glsl")) {
+            filter { line -> line.replace("#include <", "#moj_import <") }
+        }
+        exclude("assets/*/shaders/core/map_relief.vsh", "assets/*/shaders/core/map_trees.vsh")
+    }
+}

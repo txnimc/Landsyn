@@ -1,5 +1,6 @@
 package ol1v3.landsyn.mixin.client;
 
+//? if >=26.4 {
 import com.mojang.renderpearl.api.commands.RenderPass;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.GuiRenderer;
@@ -13,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Where the map's stand-ins for risen land come up in the gui's draws, the land is drawn from its meshes instead. */
+/// Where the map's stand-ins for risen land come up in the gui's draws, the land is drawn from its meshes instead.
 @Mixin(GuiRenderer.class)
 public abstract class GuiRendererMixin {
     @Shadow
@@ -43,3 +44,4 @@ public abstract class GuiRendererMixin {
         Relief.execute(pass, count);
     }
 }
+//?}

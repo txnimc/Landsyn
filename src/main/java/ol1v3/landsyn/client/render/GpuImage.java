@@ -29,7 +29,10 @@ public final class GpuImage implements AutoCloseable {
         for (int mip = 0; mip < texture.getMipLevels(); mip++) {
             try (NativeImage image = new NativeImage(s, s, false)) {
                 for (int y = 0; y < s; y++) for (int x = 0; x < s; x++) image.setPixel(x, y, level[x + y * s]);
+                //? if >=26.4 {
                 image.writeToGpuTexture(encoder, texture, mip, 0, 0, 0);
+                //?} else
+                /*encoder.writeToTexture(texture, image, mip, 0, 0, 0, s, s, 0, 0);*/
             }
             if (s == 1) break;
             level = halve(level, s);
