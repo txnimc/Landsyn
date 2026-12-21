@@ -45,7 +45,7 @@ public record MapRegion(String id, String name, int color, List<float[]> outline
             do {
                 loop.add(at);
                 List<Long> next = sides.get(at);
-                long to = next.removeLast();
+                long to = next.remove(next.size() - 1);
                 if (next.isEmpty()) sides.remove(at);
                 at = to;
             } while (at != start);

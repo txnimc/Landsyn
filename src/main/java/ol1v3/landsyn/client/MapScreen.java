@@ -1549,7 +1549,7 @@ public class MapScreen extends Screen {
             if (findBox.isFocused()) {
                 if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
                     List<Places.Place> places = places();
-                    if (!places.isEmpty()) flyTo(places.getFirst().x(), places.getFirst().z());
+                    if (!places.isEmpty()) flyTo(places.get(0).x(), places.get(0).z());
                     return true;
                 }
                 return super.keyPressed(event);
@@ -1651,7 +1651,7 @@ public class MapScreen extends Screen {
     /** For the playtest: the list of places with words typed in, or the menu of the first pin. */
     public int debugOpen(@Nullable String words) {
         if (words == null) {
-            Pin pin = ClientMap.pins.getFirst();
+            Pin pin = ClientMap.pins.get(0);
             openMenu(pin, screenX(pin.x(), pin.z()), screenY(pin.x(), pin.z()));
             return 1;
         }

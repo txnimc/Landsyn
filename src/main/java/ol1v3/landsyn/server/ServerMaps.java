@@ -13,7 +13,6 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -462,7 +461,7 @@ public final class ServerMaps {
                     var pin = ol1v3.landsyn.data.Pin.read(in);
                     boolean there = map.pins(dim).stream().anyMatch(p -> p.x() == pin.x() && p.z() == pin.z() && p.label().equals(pin.label()));
                     if (!there && map.addPin(dim, pin.x(), pin.z(), pin.type(), pin.label()) && pin.crossed())
-                        map.crossPin(dim, map.pins(dim).getLast().id());
+                        map.crossPin(dim, map.pins(dim).get(map.pins(dim).size() - 1).id());
                 }
             }
             case Msg.CARRY_INK -> {
@@ -569,6 +568,6 @@ public final class ServerMaps {
 
     public static void send(ServerPlayer player, MapPayload payload) {
         if (ol1v3.landsyn.platform.Platform.get().mapChannelOpen(player.connection))
-            player.connection.send(new ClientboundCustomPayloadPacket(payload));
+            player.connection.send(ol1v3.landsyn.net.Packets.toClient(payload));
     }
 }

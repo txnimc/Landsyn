@@ -106,7 +106,7 @@ final class Perf {
         Checks.register("perf_file", () -> {
             try {
                 var server = Minecraft.getInstance().getSingleplayerServer();
-                var player = server.getPlayerList().getPlayers().getFirst();
+                var player = server.getPlayerList().getPlayers().get(0);
                 PlayerMap map = ServerMaps.map(player);
                 Path file = out().resolve("map_copy.dat");
                 long a = System.nanoTime();

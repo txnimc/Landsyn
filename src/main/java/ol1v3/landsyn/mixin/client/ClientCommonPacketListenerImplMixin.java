@@ -1,7 +1,7 @@
 package ol1v3.landsyn.mixin.client;
 
 // NeoForge takes payloads through its own registry (platform/neoforge), and would refuse these
-//? fabric {
+//? if fabric && >=1.21 {
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;

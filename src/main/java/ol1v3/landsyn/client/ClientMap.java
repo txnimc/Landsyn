@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import ol1v3.landsyn.MapConfig;
 import ol1v3.landsyn.Landsyn;
 import ol1v3.landsyn.api.MapRegion;
@@ -173,7 +172,7 @@ public final class ClientMap {
     private static void toServer(MapPayload payload) {
         var connection = Minecraft.getInstance().getConnection();
         if (connection != null && ol1v3.landsyn.platform.Platform.get().mapChannelOpen(connection))
-            connection.send(new ServerboundCustomPayloadPacket(payload));
+            connection.send(ol1v3.landsyn.net.Packets.toServer(payload));
     }
 
     public static void handle(MapPayload payload) {

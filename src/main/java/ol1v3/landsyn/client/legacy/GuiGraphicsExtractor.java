@@ -3,12 +3,8 @@ package ol1v3.landsyn.client.legacy;
 //? if <1.21.6 {
 /*import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import java.util.function.Consumer;
@@ -114,9 +110,7 @@ public final class GuiGraphicsExtractor {
         bind(0, textures.texure0(), textures.sampler0());
         bind(1, textures.texure1(), textures.sampler1());
         bind(2, textures.texure2(), textures.sampler2());
-        BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.NEW_ENTITY);
-        build.accept(buffer);
-        drawBuffer(buffer);
+        Meshes.draw(DefaultVertexFormat.NEW_ENTITY, build);
     }
 
     /// Textured, coloured quads in the gui's own format (position, uv, colour), already posed.
@@ -124,22 +118,7 @@ public final class GuiGraphicsExtractor {
         graphics.flush();
         RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
         RenderSystem.setShaderTexture(0, texture);
-        BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-        build.accept(buffer);
-        drawBuffer(buffer);
-    }
-
-    private static void drawBuffer(BufferBuilder buffer) {
-        MeshData mesh = buffer.build();
-        if (mesh == null) return;
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableCull();
-        RenderSystem.disableDepthTest();
-        BufferUploader.drawWithShader(mesh);
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+        Meshes.draw(DefaultVertexFormat.POSITION_TEX_COLOR, build);
     }
 
     private static void bind(int unit, GpuTextureView texture, GpuSampler sampler) {

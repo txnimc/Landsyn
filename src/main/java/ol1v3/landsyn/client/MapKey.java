@@ -31,13 +31,13 @@ public final class MapKey {
         Component name;
         if (tag) {
             TagKey<Item> key = TagKey.create(Registries.ITEM, id);
-            if (player.getInventory().contains(stack -> stack.is(key))) return true;
+            if (carries(player, stack -> stack.is(key))) return true;
             var items = BuiltInRegistries.ITEM.get(key);
             if (items.isEmpty() || items.get().size() == 0) return true;
             name = new ItemStack(items.get().get(0).value()).getHoverName();
         } else {
             Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
-            if (item == null || player.getInventory().contains(stack -> stack.is(item))) return true;
+            if (item == null || carries(player, stack -> stack.is(item))) return true;
             name = new ItemStack(item).getHoverName();
         }
         player.sendOverlayMessage(Component.translatable("landsyn.needs", name));
@@ -54,5 +54,11 @@ public final class MapKey {
         while (KEY.consumeClick()) {
             if (minecraft.gui.screen() == null && minecraft.player != null && carriesMap(minecraft.player)) minecraft.gui.setScreen(new MapScreen());
         }
+    }
+
+    private static boolean carries(net.minecraft.world.entity.player.Player player, java.util.function.Predicate<ItemStack> wanted) {
+        var inventory = player.getInventory();
+        for (int i = 0; i < inventory.getContainerSize(); i++) if (wanted.test(inventory.getItem(i))) return true;
+        return false;
     }
 }

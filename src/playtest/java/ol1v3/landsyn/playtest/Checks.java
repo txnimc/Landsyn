@@ -300,8 +300,8 @@ public final class Checks implements CheckSet {
         // crosses off the first pin, writes a note, pings, and tells two rumours
         ol1v3.comparator.api.Checks.register("map_extras", () -> {
             if (ClientMap.pins.isEmpty()) return ol1v3.comparator.api.Checks.result(false, "no pins");
-            int id = ClientMap.pins.getFirst().id();
-            if (!ClientMap.pins.getFirst().crossed()) ClientMap.send(Msg.build(Msg.C_CROSS_PIN, out -> out.writeInt(id)));
+            int id = ClientMap.pins.get(0).id();
+            if (!ClientMap.pins.get(0).crossed()) ClientMap.send(Msg.build(Msg.C_CROSS_PIN, out -> out.writeInt(id)));
             ClientMap.send(Msg.build(Msg.C_ADD_PIN, out -> {
                 out.writeInt(40);
                 out.writeInt(-40);
@@ -343,7 +343,7 @@ public final class Checks implements CheckSet {
         ol1v3.comparator.api.Checks.register("trade", () -> {
             var server = Minecraft.getInstance().getSingleplayerServer();
             server.execute(() -> {
-                ServerPlayer player = server.getPlayerList().getPlayers().getFirst();
+                ServerPlayer player = server.getPlayerList().getPlayers().get(0);
                 for (var rumour : java.util.List.copyOf(ol1v3.landsyn.server.ServerMaps.map(player).rumours)) LandsynApi.forgetRumour(player, rumour.id());
                 var trader = net.minecraft.world.entity.EntityTypes.WANDERING_TRADER.create(player.level(), net.minecraft.world.entity.EntitySpawnReason.COMMAND);
                 trader.setPos(player.position());
@@ -439,7 +439,7 @@ public final class Checks implements CheckSet {
 
         // moves and renames the first pin, and follows it
         ol1v3.comparator.api.Checks.register("pin_edit", () -> {
-            var pin = ClientMap.pins.getFirst();
+            var pin = ClientMap.pins.get(0);
             ClientMap.send(Msg.build(Msg.C_EDIT_PIN, out -> {
                 out.writeInt(pin.id());
                 out.writeInt(pin.x() + 30);
