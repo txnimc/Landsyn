@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 MODS = {
     "1.20.1-fabric": {"sodium": "mc1.20.1-0.5.13-fabric", "iris": "1.7.6+1.20.1"},
     "1.21.1-fabric": {"sodium": "mc1.21.1-0.6.13-fabric", "iris": "1.8.8+1.21.1-fabric"},
-    "1.21.1-neoforge": {"sodium": "mc1.21.1-0.8.13-neoforge", "iris": "1.8.14-beta.1+1.21.1-neoforge"},
+    "1.21.1-neoforge": {"sodium": "mc1.21.1-0.6.13-neoforge", "iris": "1.8.8+1.21.1-neoforge"},
     "26.1.2-fabric": {"sodium": "mc26.1.2-0.9.2-fabric", "iris": "1.11.4+26.1-fabric"},
     "26.1.2-neoforge": {"sodium": "mc26.1.2-0.9.2-neoforge", "iris": "1.11.4+26.1-neoforge"},
     "26.4.1-fabric": {"sodium": "mc26.4-0.9.4-fabric", "iris": "1.12.5+26.4.1-fabric"},
