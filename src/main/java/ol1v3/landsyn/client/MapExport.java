@@ -25,6 +25,7 @@ import ol1v3.landsyn.data.Landmark;
 import ol1v3.landsyn.data.Pin;
 import ol1v3.landsyn.data.PinType;
 import ol1v3.landsyn.data.Stroke;
+import org.jspecify.annotations.Nullable;
 
 /** Saves everything explored in this dimension as one picture in the screenshots folder, painted on its own thread. */
 public final class MapExport {
@@ -162,7 +163,7 @@ public final class MapExport {
             }
             stamp(g, textures, stamp.texture, x, y, stamp.size);
             if (stamp.crossed) stamp(g, textures, MapScreen.icon("strike"), x, y, stamp.size * 1.3);
-            text(g, textures, stamp.text, x, y + stamp.size * 0.5 + 12, 0.6);
+            label(g, stamp.text, x, y + stamp.size * 0.5 + 18);
         }
         g.drawImage(texture(textures, Sketches.sketch("compass")), 40, 40, 150, 150, null);
         g.dispose();
@@ -187,6 +188,28 @@ public final class MapExport {
         BufferedImage light = textures.computeIfAbsent(Handwriting.TEXTURE.withSuffix("_light"), i -> tint(sheet, 0x58E6D5B2));
         for (int i = 0; i < 8; i++) write(g, light, text, x + Math.cos(i * Math.PI / 4) * 3.5 * scale, y + Math.sin(i * Math.PI / 4) * 3.5 * scale, scale);
         write(g, sheet, text, x, y, scale);
+    }
+
+    private static java.awt.@Nullable Font labelFont;
+
+    /** A pin or place name in EB Garamond, as on the map, dark on a halo of paper. */
+    private static void label(Graphics2D g, String text, double x, double y) {
+        if (text.isEmpty()) return;
+        if (labelFont == null) {
+            try (InputStream in = Minecraft.getInstance().getResourceManager().open(Identifier.fromNamespaceAndPath(Landsyn.MOD_ID, "font/eb_garamond.ttf"))) {
+                labelFont = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, in).deriveFont(24f);
+            } catch (Exception e) {
+                Landsyn.LOG.warn("Could not read the label font for the picture", e);
+                return;
+            }
+        }
+        g.setFont(labelFont);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        float left = (float) (x - g.getFontMetrics().stringWidth(text) / 2.0), base = (float) y;
+        g.setColor(new java.awt.Color(0xE6, 0xD5, 0xB2, 0x90));
+        for (int i = 0; i < 8; i++) g.drawString(text, left + (float) Math.cos(i * Math.PI / 4) * 2, base + (float) Math.sin(i * Math.PI / 4) * 2);
+        g.setColor(new java.awt.Color(0x34, 0x24, 0x18));
+        g.drawString(text, left, base);
     }
 
     private static BufferedImage tint(BufferedImage of, int argb) {

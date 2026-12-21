@@ -118,6 +118,7 @@ public class MapScreen extends Screen {
         ClientMap.look(ClientMap.ownLayer());
         if (Palettes.reload()) RegionCache.repaintAll();
         Sketches.reload();
+        warmTextures();
         if (ClientMap.mappable && Dive.possible()) {
             Dive.up(zoom);
         } else {
@@ -862,13 +863,33 @@ public class MapScreen extends Screen {
     }
 
     /** A name under a mark, in the game's font (a plain string: a Component is taken apart again for every frame). */
+    /** Pin and place names on the map: EB Garamond ({@code assets/landsyn/font/labels.json}), the game's font for the rest. */
+    private static final Identifier LABEL_FONT = Identifier.fromNamespaceAndPath(Landsyn.MOD_ID, "labels");
+    //? if >=1.21.9 {
+    private static final net.minecraft.network.chat.Style LABELS = net.minecraft.network.chat.Style.EMPTY.withFont(new net.minecraft.network.chat.FontDescription.Resource(LABEL_FONT));
+    //?} else
+    /*private static final net.minecraft.network.chat.Style LABELS = net.minecraft.network.chat.Style.EMPTY.withFont(LABEL_FONT);*/
+
+    private static boolean warmed;
+
+    /// Loads the map's pictures before the first frame that makes letters of the label font: in 26.4 a picture first
+    /// loaded in that frame could come out mixed with a page of letters.
+    private static void warmTextures() {
+        if (warmed) return;
+        warmed = true;
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.getResourceManager().listResources("textures/gui", id -> id.getPath().endsWith(".png")).keySet().stream()
+            .filter(id -> !id.getPath().contains("/sprites/") && (id.getNamespace().equals(Landsyn.MOD_ID) || id.getPath().startsWith("textures/gui/sketches/"))).forEach(id -> minecraft.getTextureManager().getTexture(id));
+    }
+
     private void label(GuiGraphicsExtractor g, String text, float x, float y) {
         if (x < -200 || x > width + 200 || y < -20 || y > height + 20) return;
-        int w = font.width(text);
+        Component name = Component.literal(text).withStyle(LABELS);
+        int w = font.width(name);
         g.pose().pushMatrix();
         g.pose().translate(x, y);
-        g.pose().scale(0.75f, 0.75f);
-        g.text(font, text, -w / 2, 0, fade(TEXT), true);
+        g.pose().scale(0.9f, 0.9f);
+        g.text(font, name, -w / 2, 0, fade(TEXT), true);
         g.pose().popMatrix();
     }
 

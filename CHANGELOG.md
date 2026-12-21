@@ -7,6 +7,9 @@
 - A map file that can't be read (from a newer version, or damaged) is put aside under a new name, never written over, and you are told.
 - When your version and the server's don't match, you're told so, and your map is kept on your side meanwhile.
 - The map's handwriting has accented letters: ý, þ, ð, æ, ø, ß, å and more than a hundred others.
+- Pin and place names on the map, and in a saved picture of it, are set in EB Garamond, a printer's serif to go with the parchment (SIL Open Font License, included).
+- Before 1.21.6, where there is no locator bar, a compass in your hand points to the pin you follow.
+- Now also for Minecraft 26.1.2 and 1.21.1, on Fabric and NeoForge.
 
 ## 0.8.0
 
