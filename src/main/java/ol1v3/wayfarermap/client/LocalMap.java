@@ -51,6 +51,10 @@ public final class LocalMap {
     private static String dim = "", lastMarkers = "";
     private static final LongArrayFIFOQueue OUTGOING = new LongArrayFIFOQueue();
     private static Outskirts.Surroundings surroundings = new Outskirts.Surroundings();
+    /** The map kept here before the server had the mod, on its way there; and the note that says it went. */
+    private static final java.util.ArrayDeque<MapPayload> CARRYING = new java.util.ArrayDeque<>();
+    private static int carryIn = -1;
+    private static @Nullable Path carriedNote;
 
     private LocalMap() {
     }
@@ -64,6 +68,9 @@ public final class LocalMap {
     }
 
     static void stop() {
+        CARRYING.clear();
+        carryIn = -1;
+        carriedNote = null;
         save(false);
         surroundings.drop();
         map = null;
@@ -82,7 +89,11 @@ public final class LocalMap {
 
     static void tick(Minecraft minecraft) {
         Player player = minecraft.player;
-        if (player == null || minecraft.level == null || ClientMap.serverHasMod) return;
+        if (player == null || minecraft.level == null) return;
+        if (ClientMap.serverHasMod) {
+            carry(minecraft, minecraft.level);
+            return;
+        }
         if (map == null) {
             if (waited < 0 || ++waited < WAIT) return;
             waited = -1;
@@ -103,16 +114,78 @@ public final class LocalMap {
         if (ticks % SAVE_TICKS == 0) save(true);
     }
 
+    /** The server has the mod: once the land around has come in, the map kept here goes there, once. */
+    static void carryLater() {
+        CARRYING.clear();
+        carryIn = WAIT;
+    }
+
+    private static void carry(Minecraft minecraft, Level level) {
+        if (carryIn > 0 && --carryIn == 0) {
+            carryIn = -1;
+            if (!minecraft.isLocalServer()) pack(minecraft, level);
+        }
+        for (int i = 0; i < 2 && !CARRYING.isEmpty(); i++) {
+            ClientMap.send(CARRYING.poll());
+            if (CARRYING.isEmpty() && carriedNote != null) {
+                try {
+                    Files.writeString(carriedNote, "Given to the server " + java.time.LocalDateTime.now() + "\n");
+                } catch (Exception e) {
+                    WayfarerMap.LOG.warn("Could not note that {} went to the server", carriedNote, e);
+                }
+                carriedNote = null;
+            }
+        }
+    }
+
+    private static void pack(Minecraft minecraft, Level level) {
+        Path folder = folder(minecraft), own = spawnFile(folder, level), found = null;
+        PlayerMap kept = null;
+        try {
+            if (Files.isRegularFile(own)) {
+                found = own;
+                kept = PlayerMap.load(own);
+            } else if (Files.isDirectory(folder)) {
+                try (DirectoryStream<Path> others = Files.newDirectoryStream(folder, "*.dat")) {
+                    for (Path other : others) {
+                        PlayerMap known = PlayerMap.load(other);
+                        if (!sameLand(minecraft.player, level, known)) continue;
+                        found = other;
+                        kept = known;
+                        break;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            WayfarerMap.LOG.warn("Could not look through the maps kept of {}", folder, e);
+        }
+        if (found == null) return;
+        Path note = found.resolveSibling(found.getFileName() + ".carried");
+        if (Files.exists(note)) return;
+        WayfarerMap.LOG.info("The server keeps the map now: giving it the map kept here ({})", found);
+        CARRYING.addAll(Messages.carry(kept));
+        carriedNote = note;
+    }
+
+    private static Path folder(Minecraft minecraft) {
+        var server = minecraft.getCurrentServer();
+        String name = server == null ? "unknown" : server.ip.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9.\\-]", "_").replaceAll("^\\.+", "_");
+        return minecraft.gameDirectory.toPath().resolve(WayfarerMap.MOD_ID).resolve(name);
+    }
+
+    private static Path spawnFile(Path folder, Level level) {
+        BlockPos spawn = level.getRespawnData().pos();
+        return folder.resolve("spawn_" + spawn.getX() + "_" + spawn.getZ() + ".dat");
+    }
+
     /**
      * The map of this world. Behind one address there can be several worlds (a lobby and the world behind it), told
      * apart by their spawn point; when that was moved, the land around the player says which map it is.
      */
     private static void open(Minecraft minecraft, Level level) {
-        var server = minecraft.getCurrentServer();
-        String name = server == null ? "unknown" : server.ip.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9.\\-]", "_").replaceAll("^\\.+", "_");
-        Path folder = minecraft.gameDirectory.toPath().resolve(WayfarerMap.MOD_ID).resolve(name);
-        BlockPos spawn = level.getRespawnData().pos();
-        file = folder.resolve("spawn_" + spawn.getX() + "_" + spawn.getZ() + ".dat");
+        Path folder = folder(minecraft);
+        String name = folder.getFileName().toString();
+        file = spawnFile(folder, level);
         dim = "";
         map = null;
         if (!Files.exists(file) && Files.isDirectory(folder)) {

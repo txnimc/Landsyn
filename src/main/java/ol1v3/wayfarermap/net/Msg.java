@@ -38,6 +38,11 @@ public final class Msg {
     public static final int C_DRAW = 109;
     public static final int C_ERASE = 110;
     public static final int C_TELEPORT = 111;
+    /** The map a client kept itself before this server had the mod, in parts: see {@link Messages#carry}. */
+    public static final int C_CARRY = 112;
+
+    /** Parts of {@link #C_CARRY}. */
+    public static final int CARRY_LAND = 0, CARRY_PINS = 1, CARRY_INK = 2, CARRY_DONE = 3;
 
     private Msg() {
     }

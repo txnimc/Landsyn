@@ -26,6 +26,7 @@ public final class ServerNet {
                 case Msg.C_DRAW -> ServerMaps.onDraw(player, Stroke.read(in));
                 case Msg.C_ERASE -> ServerMaps.onErase(player, in.readInt());
                 case Msg.C_TELEPORT -> ServerMaps.onTeleport(player, in.readInt(), in.readInt(), in.readUnsignedByte());
+                case Msg.C_CARRY -> ServerMaps.onCarry(player, in);
                 case Msg.C_PING -> ServerMaps.onPing(player, in.readFloat(), in.readFloat());
                 default -> WayfarerMap.LOG.debug("Unknown map message {} from {}", payload.kind(), player.getName().getString());
             }

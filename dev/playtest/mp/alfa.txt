@@ -1,0 +1,75 @@
+# Alfa: leads, joins directly. Bravo joins through the latency proxy (bravo.txt). In step through the "step" scoreboard:
+# S = the scene Alfa started, B = 10*scene+2 when Bravo is done with it.
+fail-fast off
+await 3600 mp_player Bravo
+await 1200 mp_step S 0
+hud off
+cmd gamemode survival @a
+cmd time set 6000
+cmd gamerule advance_time false
+cmd effect give @a minecraft:resistance infinite 4 true
+cmd effect give @a minecraft:saturation infinite 4 true
+await 600 map_server_ready
+# 1: each sees the other's arrow
+cmd tp Alfa 0.5 -60 0.5
+cmd tp Bravo 20.5 -60 0.5
+await 200 wm_sees Bravo
+cmd scoreboard players set S step 1
+await 600 mp_step B 12
+# 2: Alfa hides; Bravo stops seeing Alfa, Alfa still sees Bravo
+java wm_visible false
+await 100 wm_visible_is false
+cmd scoreboard players set S step 2
+await 600 mp_step B 22
+java wm_sees Bravo
+# 3: a hidden player's ripple reaches nobody else; a visible one's does
+java wm_ping 5 5
+wait 60
+cmd scoreboard players set S step 3
+await 600 mp_step B 32
+java wm_visible true
+await 100 wm_visible_is true
+wait 40
+java wm_ping 6 6
+cmd scoreboard players set S step 4
+await 600 mp_step B 42
+# 5: explore apart, then share at one cartography table: Alfa gives, Bravo gives and learns, Alfa learns
+cmd tp Alfa 600.5 -60 0.5
+cmd tp Bravo -599.5 -60 0.5
+wait 200
+await 400 wm_knows 600 0
+java wm_knows -600 0 no
+cmd setblock 0 -60 2 minecraft:cartography_table
+cmd tp Alfa 0.5 -60 0.5 0 29
+cmd tp Bravo 0.5 -60 -6.5 0 0
+wait 40
+look 0 29
+hold key.sneak 30
+wait 5
+press key.use
+wait 30
+shot a_table
+cmd tp Alfa 6.5 -60 0.5
+cmd scoreboard players set S step 5
+await 600 mp_step B 52
+cmd tp Alfa 0.5 -60 0.5 0 29
+wait 30
+look 0 29
+hold key.sneak 30
+wait 5
+press key.use
+wait 40
+await 200 wm_knows -600 0
+# 6: guards. Bravo (survival, no longer an operator) asks for "Teleport here" and /mapAll; both refused.
+cmd deop Bravo
+cmd scoreboard players set S step 6
+wait 200
+# the same asks from Alfa, in creative and an operator, work
+cmd gamemode creative Alfa
+java wm_teleport 200 200
+wait 60
+java wm_near 200 200
+cmd mapAll
+wait 300
+cmd scoreboard players set S step 7
+wait 200

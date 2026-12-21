@@ -69,6 +69,48 @@ public final class Messages {
         });
     }
 
+    /**
+     * A client's own map of this server, for the server to take over once it has the mod: the land of every sheet in
+     * parts, then the pins and the ink of each dimension, then a last part saying it is all there.
+     */
+    public static List<MapPayload> carry(PlayerMap map) {
+        List<MapPayload> parts = new ArrayList<>();
+        for (Map.Entry<String, ExploredArea> e : map.areas.entrySet()) {
+            String key = e.getKey();
+            ExploredArea area = e.getValue();
+            List<Long> all = new ArrayList<>(area.chunks.keySet());
+            for (int from = 0; from < all.size(); from += 1000) {
+                List<Long> keys = all.subList(from, Math.min(all.size(), from + 1000));
+                MapPayload land = chunks(area, 0, keys);
+                parts.add(Msg.build(Msg.C_CARRY, out -> {
+                    out.writeByte(Msg.CARRY_LAND);
+                    out.writeUTF(key);
+                    out.write(land.body(), 1, land.body().length - 1);
+                }));
+            }
+        }
+        for (Map.Entry<String, List<Pin>> e : map.pins.entrySet()) {
+            if (e.getValue().isEmpty()) continue;
+            parts.add(Msg.build(Msg.C_CARRY, out -> {
+                out.writeByte(Msg.CARRY_PINS);
+                out.writeUTF(e.getKey());
+                out.writeInt(e.getValue().size());
+                for (Pin pin : e.getValue()) pin.write(out);
+            }));
+        }
+        for (Map.Entry<String, List<Stroke>> e : map.ink.entrySet()) {
+            for (MapPayload part : ink(e.getValue(), false)) {
+                parts.add(Msg.build(Msg.C_CARRY, out -> {
+                    out.writeByte(Msg.CARRY_INK);
+                    out.writeUTF(e.getKey());
+                    out.write(part.body(), 1, part.body().length - 1);
+                }));
+            }
+        }
+        parts.add(Msg.build(Msg.C_CARRY, out -> out.writeByte(Msg.CARRY_DONE)));
+        return parts;
+    }
+
     public static MapPayload pins(List<Pin> pins, int tracked) {
         return Msg.build(Msg.S_PINS, out -> {
             out.writeInt(pins.size());

@@ -56,6 +56,17 @@ public final class PlayerMap {
     /** The pin shown on the locator bar, 0 for none. */
     public int trackedPin;
     public boolean dirty;
+    /** Transient: where an unreadable or newer map file was moved when this one was started instead, to say so once. */
+    public @Nullable Path setAside;
+    /** Transient: true when a file that could not be read is still where this map would be saved. */
+    boolean unsaved;
+
+    /** A map saved by a newer version of the mod. */
+    static final class NewerMap extends IOException {
+        NewerMap(int version) {
+            super("map saved by a newer version (" + version + ", this one reads up to " + VERSION + ")");
+        }
+    }
 
     /** Transient: game time each chunk was last sampled, per dimension, so nearby chunks are refreshed now and then. */
     public final Map<String, Long2LongOpenHashMap> sampledAt = new HashMap<>();
@@ -166,17 +177,28 @@ public final class PlayerMap {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file))))) {
             return read(in);
         } catch (Exception e) {
-            WayfarerMap.LOG.error("Could not read the map {}: starting a new one (the old file is kept as .broken)", file, e);
+            // moved, never copied: the new map is saved where it was and must not write over it
+            boolean newer = e instanceof NewerMap;
+            String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"));
+            Path aside = file.resolveSibling(file.getFileName() + (newer ? ".newer-" : ".broken-") + stamp);
+            for (int n = 2; Files.exists(aside); n++) aside = file.resolveSibling(file.getFileName() + (newer ? ".newer-" : ".broken-") + stamp + "-" + n);
+            PlayerMap fresh = new PlayerMap();
             try {
-                Files.copy(file, file.resolveSibling(file.getFileName() + ".broken"), StandardCopyOption.REPLACE_EXISTING);
-            } catch (Exception ignored) {
+                Files.move(file, aside);
+                fresh.setAside = aside;
+                WayfarerMap.LOG.error("Could not read the map {}: starting a new one, the old file is kept as {}", file, aside.getFileName(), e);
+            } catch (Exception moving) {
+                // it can't be put aside, so it must not be saved over: this map stays in memory only
+                fresh.unsaved = true;
+                WayfarerMap.LOG.error("Could not read the map {}, nor move it aside: starting a new one that is not saved", file, e);
             }
-            return new PlayerMap();
+            return fresh;
         }
     }
 
     /** Copies the map at once; packing and writing it can be left to another thread, in order. */
     public void save(Path file, boolean background) {
+        if (unsaved) return;
         ByteArrayOutputStream copy = new ByteArrayOutputStream(1 << 16);
         try {
             write(new DataOutputStream(copy));
@@ -275,7 +297,7 @@ public final class PlayerMap {
     public static PlayerMap read(DataInput in) throws IOException {
         PlayerMap map = new PlayerMap();
         int version = in.readInt();
-        if (version > VERSION) throw new IOException("map saved by a newer version (" + version + ")");
+        if (version > VERSION) throw new NewerMap(version);
         map.visibleToOthers = in.readBoolean();
         map.nextPinId = in.readInt();
         int areas = in.readInt();

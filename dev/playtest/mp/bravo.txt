@@ -1,0 +1,41 @@
+# Bravo: joins through the latency proxy (see alfa.txt)
+fail-fast off
+await 3600 mp_player Alfa
+await 1200 mp_step S 0
+hud off
+await 600 map_server_ready
+await 1200 mp_step S 1
+await 200 wm_sees Alfa
+cmd scoreboard players set B step 12
+await 1200 mp_step S 2
+await 200 wm_sees Alfa no
+cmd scoreboard players set B step 22
+await 1200 mp_step S 3
+java wm_pinged Alfa no
+java wm_pings_reset
+cmd scoreboard players set B step 32
+await 1200 mp_step S 4
+await 200 wm_sees Alfa
+await 200 wm_pinged Alfa
+cmd scoreboard players set B step 42
+await 1200 mp_step S 5
+await 400 wm_knows -600 0
+java wm_knows 600 0 no
+cmd tp Bravo 0.5 -60 0.5 0 29
+wait 30
+look 0 29
+hold key.sneak 30
+wait 5
+press key.use
+wait 40
+await 200 wm_knows 600 0
+shot b_after_table
+cmd tp Bravo 0.5 -60 -6.5
+cmd scoreboard players set B step 52
+await 1200 mp_step S 6
+java wm_teleport 300 300
+wait 60
+java wm_near 300 300 no
+cmd mapAll
+wait 200
+await 1200 mp_step S 7

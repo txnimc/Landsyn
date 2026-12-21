@@ -25,6 +25,9 @@ import ol1v3.wayfarermap.data.ExploredArea;
 public final class CartographyTables {
     private static final Map<String, Map<String, ExploredArea>> TABLES = new HashMap<>();
     private static final Set<String> DIRTY = new HashSet<>();
+    /** Saved as its negative before the count, so that files from before there was a version (a count) read as 1. */
+    private static final int VERSION = 2;
+    private static final Set<String> UNSAVED = new HashSet<>();
 
     private CartographyTables() {
     }
@@ -32,6 +35,7 @@ public final class CartographyTables {
     static void clear() {
         TABLES.clear();
         DIRTY.clear();
+        UNSAVED.clear();
     }
 
     private static String key(ServerLevel level, BlockPos pos) {
@@ -56,10 +60,21 @@ public final class CartographyTables {
         Path file = file(key);
         if (!Files.isRegularFile(file)) return areas;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file))))) {
-            int count = in.readInt();
+            int first = in.readInt(), version = first < 0 ? -first : 1;
+            if (version > VERSION) throw new java.io.IOException("saved by a newer version (" + version + ")");
+            int count = first < 0 ? in.readInt() : first;
             for (int i = 0; i < count; i++) areas.put(in.readUTF(), ExploredArea.read(in));
         } catch (Exception e) {
-            WayfarerMap.LOG.error("Could not read cartography table {}", key, e);
+            areas.clear();
+            // moved, so the next save can't write over it; if it can't be moved, this table is not saved
+            Path aside = file.resolveSibling(key + ".dat.unread-" + System.currentTimeMillis());
+            try {
+                Files.move(file, aside);
+                WayfarerMap.LOG.error("Could not read cartography table {}: starting it empty, the old file is kept as {}", key, aside.getFileName(), e);
+            } catch (Exception moving) {
+                UNSAVED.add(key);
+                WayfarerMap.LOG.error("Could not read cartography table {} nor move it aside: it is not saved", key, e);
+            }
         }
         return areas;
     }
@@ -67,12 +82,13 @@ public final class CartographyTables {
     static void saveAll() {
         for (String key : DIRTY) {
             Map<String, ExploredArea> areas = TABLES.get(key);
-            if (areas == null) continue;
+            if (areas == null || UNSAVED.contains(key)) continue;
             Path file = file(key);
             try {
                 Files.createDirectories(file.getParent());
                 Path temp = file.resolveSibling(key + ".dat.tmp");
                 try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(Files.newOutputStream(temp))))) {
+                    out.writeInt(-VERSION);
                     out.writeInt(areas.size());
                     for (Map.Entry<String, ExploredArea> e : areas.entrySet()) {
                         out.writeUTF(e.getKey());

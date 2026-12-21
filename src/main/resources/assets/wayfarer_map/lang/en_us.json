@@ -58,5 +58,9 @@
   "wayfarer_map.map_all.going": "%s of %s chunks mapped",
   "wayfarer_map.map_all.done": "Everyone online has %s chunks on their map now",
   "wayfarer_map.map_all.busy": "Already mapping",
-  "wayfarer_map.map_all.nothing": "Nothing has been generated here yet"
+  "wayfarer_map.map_all.nothing": "Nothing has been generated here yet",
+  "wayfarer_map.version.older": "This server has a newer Wayfarer Map than yours. Your map is kept on your side until you update.",
+  "wayfarer_map.version.newer": "This server has an older Wayfarer Map than yours. Your map is kept on your side until the server updates.",
+  "wayfarer_map.carried": "The map you kept of this world is now on the server: %s places.",
+  "wayfarer_map.set_aside": "Your map file could not be read (made by a newer Wayfarer Map, or damaged), so it was put aside as %s and a new map started."
 }

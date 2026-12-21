@@ -180,11 +180,13 @@ public final class ClientMap {
             DataInputStream in = Msg.read(payload);
             switch (payload.kind()) {
                 case Msg.S_HELLO -> {
-                    in.readInt();
+                    // another version on the server: the map stays on this side, as without the mod there
+                    if (in.readInt() != Msg.PROTOCOL) return;
                     sharingAllowed = in.readBoolean();
                     serverRules = new MapConfig.Rules(in.readUTF(), in.readBoolean(), in.readBoolean(), in.readBoolean(), in.readBoolean());
                     LocalMap.stop();
                     serverHasMod = true;
+                    LocalMap.carryLater();
                 }
                 case Msg.S_RESET -> {
                     dimension = in.readUTF();

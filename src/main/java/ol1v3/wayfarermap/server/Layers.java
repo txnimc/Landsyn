@@ -24,6 +24,12 @@ public final class Layers {
         return count == 1 ? dimension : dimension + "#" + layer;
     }
 
+    /** The dimension a saved area belongs to (see {@link #key}). */
+    public static String dimensionOf(String key) {
+        int sheet = key.lastIndexOf('#');
+        return sheet < 0 ? key : key.substring(0, sheet);
+    }
+
     public static int roof(Level level) {
         return level.getMinY() + level.dimensionType().logicalHeight();
     }

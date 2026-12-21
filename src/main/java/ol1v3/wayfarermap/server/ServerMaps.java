@@ -56,7 +56,13 @@ public final class ServerMaps {
         String lastMarkers = "";
         int lastRegions;
         boolean visibleSent;
+        /** Taking over the map the client kept itself: how many places came, and whether it is over. */
+        int carried;
+        boolean carryOver;
     }
+
+    /** The most places a client's own map may bring along. */
+    private static final int MOST_CARRIED = 2_000_000;
 
     private ServerMaps() {
     }
@@ -80,7 +86,13 @@ public final class ServerMaps {
     }
 
     public static void onJoin(ServerPlayer player) {
-        map(player);
+        PlayerMap map = map(player);
+        if (map.setAside != null) {
+            player.sendSystemMessage(Component.translatableWithFallback("wayfarer_map.set_aside",
+                "Your map file could not be read (made by a newer Wayfarer Map, or damaged), so it was put aside as %s and a new map started.",
+                map.setAside.getFileName().toString()));
+            map.setAside = null;
+        }
     }
 
     public static void onLeave(ServerPlayer player) {
@@ -167,7 +179,12 @@ public final class ServerMaps {
 
     public static void onHello(ServerPlayer player, int protocol) {
         if (protocol != Msg.PROTOCOL) {
+            // the client keeps its own map meanwhile, as on a server without the mod
             WayfarerMap.LOG.info("{} has another map protocol ({} here, {} there): not syncing", player.getName().getString(), Msg.PROTOCOL, protocol);
+            player.sendSystemMessage(Component.translatableWithFallback(protocol < Msg.PROTOCOL ? "wayfarer_map.version.older" : "wayfarer_map.version.newer",
+                protocol < Msg.PROTOCOL
+                    ? "This server has a newer Wayfarer Map than yours. Your map is kept on your side until you update."
+                    : "This server has an older Wayfarer Map than yours. Your map is kept on your side until the server updates."));
             return;
         }
         Session session = new Session();
@@ -395,6 +412,71 @@ public final class ServerMaps {
                 out.writeFloat(z);
             }));
         }
+    }
+
+    /** A part of the map this client kept itself before the server had the mod (see {@link Messages#carry}). */
+    public static void onCarry(ServerPlayer player, java.io.DataInputStream in) throws java.io.IOException {
+        Session session = SESSIONS.get(player.getUUID());
+        if (session == null || session.carryOver) return;
+        PlayerMap map = map(player);
+        int part = in.readUnsignedByte();
+        if (part == Msg.CARRY_DONE) {
+            session.carryOver = true;
+            WayfarerMap.LOG.info("{} brought their own map of this server along: {} places", player.getName().getString(), session.carried);
+            if (session.carried > 0) {
+                player.sendSystemMessage(Component.translatableWithFallback("wayfarer_map.carried",
+                    "The map you kept of this world is now on the server: %s places.", session.carried));
+                startSync(player, session);
+            }
+            return;
+        }
+        String key = in.readUTF();
+        if (!knownArea(key)) return;
+        String dim = Layers.dimensionOf(key);
+        switch (part) {
+            case Msg.CARRY_LAND -> {
+                int paletteSize = in.readUnsignedShort();
+                String[] palette = new String[paletteSize];
+                for (int i = 0; i < paletteSize; i++) palette[i] = in.readUTF();
+                int count = in.readInt();
+                ExploredArea area = map.area(key);
+                for (int i = 0; i < count && session.carried < MOST_CARRIED; i++) {
+                    int x = in.readInt(), z = in.readInt();
+                    String biome = palette[in.readUnsignedShort()];
+                    byte[] data = new byte[ChunkSummary.SIZE];
+                    in.readFully(data);
+                    // what the server saw itself is newer
+                    if (area.chunks.putIfAbsent(ChunkKey.of(x, z), new ChunkSummary(biome, data)) == null) session.carried++;
+                }
+                map.dirty = true;
+            }
+            case Msg.CARRY_PINS -> {
+                int count = in.readInt();
+                for (int i = 0; i < count; i++) {
+                    var pin = ol1v3.wayfarermap.data.Pin.read(in);
+                    boolean there = map.pins(dim).stream().anyMatch(p -> p.x() == pin.x() && p.z() == pin.z() && p.label().equals(pin.label()));
+                    if (!there && map.addPin(dim, pin.x(), pin.z(), pin.type(), pin.label()) && pin.crossed())
+                        map.crossPin(dim, map.pins(dim).getLast().id());
+                }
+            }
+            case Msg.CARRY_INK -> {
+                int count = in.readInt();
+                for (int i = 0; i < count; i++) map.draw(dim, Stroke.read(in));
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** A sheet of a dimension this server has: {@code <dimension>} or {@code <dimension>#<sheet>}. */
+    private static boolean knownArea(String key) {
+        String dim = Layers.dimensionOf(key);
+        for (ServerLevel level : server.getAllLevels()) {
+            if (!level.dimension().identifier().toString().equals(dim)) continue;
+            int count = Layers.count(level);
+            for (int i = 0; i < count; i++) if (key.equals(Layers.key(dim, i, count))) return true;
+        }
+        return false;
     }
 
     public static void onSetVisible(ServerPlayer player, boolean visible) {
