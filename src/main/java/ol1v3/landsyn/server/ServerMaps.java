@@ -563,6 +563,7 @@ public final class ServerMaps {
     }
 
     public static void send(ServerPlayer player, MapPayload payload) {
-        player.connection.send(new ClientboundCustomPayloadPacket(payload));
+        if (ol1v3.landsyn.platform.Platform.get().mapChannelOpen(player.connection))
+            player.connection.send(new ClientboundCustomPayloadPacket(payload));
     }
 }

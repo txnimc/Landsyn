@@ -19,6 +19,11 @@ public interface Platform {
 
     boolean isModLoaded(String modId);
 
+    /** Whether the other end of this connection takes the map payload (NeoForge refuses to send one it doesn't). */
+    default boolean mapChannelOpen(Object packetListener) {
+        return true;
+    }
+
     static Platform get() {
         return Holder.current;
     }

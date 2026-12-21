@@ -5,6 +5,7 @@ The server is Minecraft's own jar from Loom's cache, with a copy of the playtest
 """
 import hashlib
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -50,8 +51,21 @@ def main():
         path = playtest.launch_file(target, "client")
         launch = json.loads(path.read_text(encoding="utf-8"))
         args = launch["args"]
-        at = args.index("--quickPlaySingleplayer")
-        args[at:at + 2] = ["--quickPlayMultiplayer", f"127.0.0.1:{port}"]
+        if "--quickPlaySingleplayer" in args:
+            at = args.index("--quickPlaySingleplayer")
+            args[at:at + 2] = ["--quickPlayMultiplayer", f"127.0.0.1:{port}"]
+        else:  # NeoForge and Forge keep the program arguments in a file (@file): a copy of it, changed the same way
+            for i, arg in enumerate(args):
+                if not arg.startswith("@"):
+                    continue
+                source = Path(arg[1:].replace("\\\\", "\\"))
+                text = source.read_text(encoding="utf-8")
+                if "--quickPlaySingleplayer" not in text:
+                    continue
+                text = re.sub(r"--quickPlaySingleplayer(\s+)\S+", lambda m: f"--quickPlayMultiplayer{m.group(1)}127.0.0.1:{port}", text)
+                copy = source.with_name("plainServerProgramArgs.txt")
+                copy.write_text(text, encoding="utf-8")
+                args[i] = "@" + copy.as_posix()
         launch["jvmArgs"].append("-Dcomparator.playtest.remote=1")
         path.write_text(json.dumps(launch), encoding="utf-8")
 

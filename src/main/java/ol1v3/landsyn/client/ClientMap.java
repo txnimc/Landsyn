@@ -172,7 +172,8 @@ public final class ClientMap {
 
     private static void toServer(MapPayload payload) {
         var connection = Minecraft.getInstance().getConnection();
-        if (connection != null) connection.send(new ServerboundCustomPayloadPacket(payload));
+        if (connection != null && ol1v3.landsyn.platform.Platform.get().mapChannelOpen(connection))
+            connection.send(new ServerboundCustomPayloadPacket(payload));
     }
 
     public static void handle(MapPayload payload) {

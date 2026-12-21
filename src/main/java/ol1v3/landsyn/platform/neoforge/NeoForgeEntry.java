@@ -49,6 +49,12 @@ public final class NeoForgeEntry implements Platform {
     }
 
     @Override
+    public boolean mapChannelOpen(Object packetListener) {
+        return packetListener instanceof net.neoforged.neoforge.common.extensions.ICommonPacketListener listener
+            && listener.hasChannel(ol1v3.landsyn.net.MapPayload.TYPE);
+    }
+
+    @Override
     public boolean isModLoaded(String modId) {
         return ModList.get().isLoaded(modId);
     }
