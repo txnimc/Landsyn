@@ -21,6 +21,7 @@ MODS = {
     "26.1.2-fabric": {"sodium": "mc26.1.2-0.9.2-fabric", "iris": "1.11.4+26.1-fabric"},
     "26.1.2-neoforge": {"sodium": "mc26.1.2-0.9.2-neoforge", "iris": "1.11.4+26.1-neoforge"},
     "26.4.1-fabric": {"sodium": "mc26.4-0.9.4-fabric", "iris": "1.12.5+26.4.1-fabric"},
+    "26.4.1-neoforge": {"sodium": "mc26.4-0.9.4-neoforge", "iris": "1.12.5+26.4.1-neoforge"},
 }
 
 

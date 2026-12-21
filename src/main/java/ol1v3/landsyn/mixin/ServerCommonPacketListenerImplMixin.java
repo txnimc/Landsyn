@@ -1,5 +1,7 @@
 package ol1v3.landsyn.mixin;
 
+// NeoForge takes payloads through its own registry (platform/neoforge), and would refuse these
+//? fabric {
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
@@ -13,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Map messages from clients, handed to the server thread. */
+// Map messages from clients, handed to the server thread.
 @Mixin(ServerCommonPacketListenerImpl.class)
 public abstract class ServerCommonPacketListenerImplMixin {
     @Shadow
@@ -28,3 +30,4 @@ public abstract class ServerCommonPacketListenerImplMixin {
         server.execute(() -> ServerNet.handle(game.player, payload));
     }
 }
+//?}

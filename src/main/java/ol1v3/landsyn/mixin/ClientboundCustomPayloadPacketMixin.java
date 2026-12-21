@@ -1,5 +1,7 @@
 package ol1v3.landsyn.mixin;
 
+// NeoForge takes payloads through its own registry (platform/neoforge), and would refuse these
+//? fabric {
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import ol1v3.landsyn.net.PayloadCodecs;
@@ -7,7 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
-/** Teaches the game's server-to-client payload codecs the map payload (no networking library needed). */
+// Teaches the game's server-to-client payload codecs the map payload (no networking library needed).
 @Mixin(ClientboundCustomPayloadPacket.class)
 public abstract class ClientboundCustomPayloadPacketMixin {
     @ModifyArg(method = "<clinit>", at = @At(value = "INVOKE",
@@ -17,3 +19,4 @@ public abstract class ClientboundCustomPayloadPacketMixin {
         return PayloadCodecs.wrap(original);
     }
 }
+//?}
