@@ -8,12 +8,12 @@ version = "${version}"
 displayName = "${name}"
 authors = "${author}"
 displayURL = "${homepage}"
-${icon_key} = "assets/wayfarer_map/icon.png"
+${icon_key} = "assets/landsyn/icon.png"
 description = '''${description}'''
 displayTest = "IGNORE_ALL_VERSION"
 
 [[mixins]]
-config = "wayfarer_map.mixins.json"
+config = "landsyn.mixins.json"
 
 [[dependencies.${id}]]
 modId = "minecraft"

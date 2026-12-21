@@ -3,10 +3,10 @@
   "version": 6,
   "synced": "2026-12-15",
   "tokens": {
-    "package": "ol1v3.wayfarermap",
-    "class": "WayfarerMap",
-    "name": "Wayfarer Map",
-    "id": "wayfarer_map"
+    "package": "ol1v3.landsyn",
+    "class": "Landsyn",
+    "name": "Landsýn",
+    "id": "landsyn"
   },
   "owned": [
     "buildSrc/**",

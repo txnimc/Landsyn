@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+- The mod is now called Landsýn (id `landsyn`). Maps, pins, notes, ink, settings and the map key from Wayfarer Map are copied over the first time; the old files are left as they were.
+- A map kept on your side for a server without the mod goes to the server when it adds the mod, instead of starting blank.
+- A map file that can't be read (from a newer version, or damaged) is put aside under a new name, never written over, and you are told.
+- When your version and the server's don't match, you're told so, and your map is kept on your side meanwhile.
+- The map's handwriting has accented letters: ý, þ, ð, æ, ø, ß, å and more than a hundred others.
+
 ## 0.8.0
 
 - The zoomed-in 3D map is drawn by the graphics card: each piece of land and its trees are built once and kept there, instead of being rebuilt on every frame. About three times faster, with or without shaders.

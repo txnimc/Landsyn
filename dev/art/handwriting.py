@@ -2,7 +2,7 @@
 
 python dev/art/handwriting.py [preview.png]
 
-Writes textures/gui/handwriting.png (white, 16 letters a row in 36 by 48 cells) and wayfarer_map/handwriting.json (the
+Writes textures/gui/handwriting.png (white, 16 letters a row in 36 by 48 cells) and landsyn/handwriting.json (the
 characters in order and their widths in pixels). Letters are strokes on a grid: baseline y 11, small letters from y 6,
 tall ones from y 2, tails to y 14.5. Points are joined by a smooth curve; a doubled point is a corner.
 """
@@ -14,7 +14,7 @@ import sys
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ASSETS = os.path.join(HERE, "..", "..", "src", "main", "resources", "assets", "wayfarer_map")
+ASSETS = os.path.join(HERE, "..", "..", "src", "main", "resources", "assets", "landsyn")
 CW, CH, K = 36, 48, 8  # cell, and how much larger it is drawn
 UNIT = 3.0
 
@@ -85,6 +85,66 @@ GLYPHS = {
 }
 
 
+# Letters of other languages: the base letter and an accent over (or under) it; a few are drawn whole.
+GLYPHS.update({
+    "ı": "1.4,6.2 1.3,10.2 2.6,11",
+    "ø": GLYPHS["o"] + " | 5.6,5.4 0.6,11.8", "Ø": GLYPHS["O"] + " | 6.8,1.2 0.4,11.8",
+    "ł": GLYPHS["l"] + " | 0.2,7.2 2.8,5.2", "Ł": GLYPHS["L"] + " | 0.2,7.4 3,5",
+    "đ": GLYPHS["d"] + " | 4.2,3.2 6.8,3", "Đ": GLYPHS["D"] + " | 0,6.6 3,6.4",
+    "þ": "1.4,2 1.2,14.5 | 1.2,7.8 3,6.2 5,7.4 5,10 3,11.2 1.2,10.4",
+    "Þ": "1.5,2 1.2,11 | 1.3,4.2 4.6,4.2 5.4,6.6 1.4,8.6",
+    "ð": "4.6,7 3,6 1.2,7.6 1.2,10 3,11.1 5,9.8 5,6.6 3.4,2.6 | 2.6,4.4 5.4,3",
+    "Ð": GLYPHS["D"] + " | 0,6.6 3,6.4",
+    "ß": "1.3,11 1.4,4 3,2 4.8,3 4.4,5.4 2.8,6.4 5.2,8 5,10.4 3,11",
+    "æ": "5.2,6.6 3,6 1,8 1.2,10.6 3,11 5.2,9 5.4,6.2 5.4,10 | 5.4,8.8 9,8.2 8.8,6.4 7,6 5.4,8 6.4,10.9 9.4,10",
+    "Æ": "0.6,11 4.4,2.2 4.4,2.2 9.4,2.2 | 2,8 5.4,7.8 | 4.4,2.2 4.6,10.9 4.6,10.9 9.4,10.6 | 4.6,6.4 8.4,6.2",
+    "œ": "3.2,6 1.2,7.4 1.2,10 3,11.1 5,9.8 5.1,7.2 3.2,6 | 5.1,8.8 8.8,8.2 8.6,6.4 6.8,6 5.1,8.4 6.2,10.9 9.2,10",
+    "Œ": "6,2.2 3.6,2 1.2,4 1,8.6 3.4,11.1 6,10.8 | 6,2.2 6,10.8 | 6,2.2 9.6,2.2 | 6,10.8 9.8,10.6 | 6.1,6.4 9,6.2",
+})
+
+
+def _accent(kind, cx, top):
+    f = lambda pts: " ".join(f"{x:.2f},{y:.2f}" for x, y in pts)
+    if kind == "acute": return f([(cx - 0.4, top + 0.4), (cx + 0.9, top - 1.2)])
+    if kind == "grave": return f([(cx - 0.9, top - 1.2), (cx + 0.4, top + 0.4)])
+    if kind == "circ": return f([(cx - 1.2, top + 0.3), (cx, top - 1.1), (cx, top - 1.1), (cx + 1.2, top + 0.3)])
+    if kind == "caron": return f([(cx - 1.2, top - 1.1), (cx, top + 0.3), (cx, top + 0.3), (cx + 1.2, top - 1.1)])
+    if kind == "uml": return f([(cx - 0.9, top - 0.4), (cx - 0.8, top - 0.2)]) + " | " + f([(cx + 0.9, top - 0.4), (cx + 1.0, top - 0.2)])
+    if kind == "dot": return f([(cx, top - 0.4), (cx + 0.1, top - 0.2)])
+    if kind == "tilde": return f([(cx - 1.3, top - 0.1), (cx - 0.5, top - 0.9), (cx + 0.4, top - 0.1), (cx + 1.3, top - 0.9)])
+    if kind == "macron": return f([(cx - 1.2, top - 0.4), (cx + 1.2, top - 0.5)])
+    if kind == "breve": return f([(cx - 1.1, top - 1.1), (cx, top + 0.1), (cx + 1.1, top - 1.1)])
+    if kind == "ring": return f([(cx, top - 1.4), (cx - 0.6, top - 0.6), (cx, top + 0.1), (cx + 0.6, top - 0.6), (cx, top - 1.4), (cx - 0.2, top - 1.3)])
+    if kind == "dacute": return f([(cx - 1.0, top + 0.4), (cx - 0.1, top - 1.2)]) + " | " + f([(cx + 0.4, top + 0.4), (cx + 1.3, top - 1.2)])
+    if kind == "cedilla": return f([(cx, 11), (cx + 0.7, 12.1), (cx - 0.5, 13.2)])
+    if kind == "ogonek": return f([(cx + 1.0, 11), (cx + 0.2, 12.4), (cx + 1.4, 13.2)])
+    raise ValueError(kind)
+
+
+def _width(spec):
+    xs = [float(p.split(",")[0]) for st in spec.split("|") for p in st.split()]
+    return (min(xs) + max(xs)) / 2
+
+
+_COMPOSED = {
+    "acute": "áéíóúýćńśźŕĺÁÉÍÓÚÝĆŃŚŹŔĹ", "grave": "àèìòùÀÈÌÒÙ", "circ": "âêîôûÂÊÎÔÛ", "uml": "äëïöüÿÄËÏÖÜŸ",
+    "tilde": "ãñõÃÑÕ", "ring": "åůÅŮ", "caron": "čďěňřšťžČĎĚŇŘŠŤŽ", "macron": "āēīōūĀĒĪŌŪ", "breve": "ăğĂĞ",
+    "dot": "żėŻĖ", "dacute": "őűŐŰ", "cedilla": "çşţÇŞŢ", "ogonek": "ąęįųĄĘĮŲ",
+}
+import unicodedata as _u
+for _kind, _letters in _COMPOSED.items():
+    for _c in _letters:
+        _base = _u.normalize("NFD", _c)[0]
+        _spec = GLYPHS["ı"] if _base == "i" and _kind not in ("cedilla", "ogonek") else GLYPHS[_base]
+        _top = 1.2 if _base.isupper() or _base in "bdhklt" else 4.6
+        _cx = _width(_spec) + (0.5 if _kind not in ("cedilla", "ogonek") else 0)
+        if _base in "dlt" and _kind == "caron":
+            _x = max(float(p.split(",")[0]) for st in _spec.split("|") for p in st.split()) + 1.0
+            GLYPHS[_c] = _spec + " | " + f"{_x:.2f},2.0 {_x - 0.5:.2f},3.6"
+        else:
+            GLYPHS[_c] = _spec + " | " + _accent(_kind, _cx, _top)
+
+
 def curve(points):
     """Catmull-Rom through the points, with corners where a point is doubled."""
     parts, part = [], [points[0]]
@@ -149,10 +209,10 @@ if __name__ == "__main__":
     out.save(tex)
     open(tex + ".mcmeta", "w", newline="\n").write('{"texture": {"blur": true, "clamp": true}}\n')
     data = {"cell": [CW, CH], "size": list(sheet.size), "chars": "".join(chars), "widths": widths}
-    open(os.path.join(ASSETS, "wayfarer_map", "handwriting.json"), "w", encoding="utf-8", newline="\n").write(json.dumps(data, ensure_ascii=False) + "\n")
+    open(os.path.join(ASSETS, "landsyn", "handwriting.json"), "w", encoding="utf-8", newline="\n").write(json.dumps(data, ensure_ascii=False) + "\n")
     if len(sys.argv) > 1:
-        prev = Image.new("RGBA", (900, 300), (200, 175, 130, 255))
-        for row, line in enumerate(["here be dragons, beware!", "Good fishing spot (bring bait)", "The quick brown fox jumps over", "a lazy dog & 1234567890? Viking"]):
+        prev = Image.new("RGBA", (1100, 260), (200, 175, 130, 255))
+        for row, line in enumerate(["here be dragons, beware!", "Landsýn: Þingvellir, Ålesund", "Straße, Łódź, Kraków, São Paulo", "Ærø, Œuvre, Ðá, Čeština? Viking"]):
             x = 10
             for c in line:
                 if c == " ":

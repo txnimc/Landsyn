@@ -12,7 +12,7 @@ import sys
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 S = 512
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "main", "resources", "assets", "wayfarer_map", "textures", "gui", "sketches")
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "main", "resources", "assets", "landsyn", "textures", "gui", "sketches")
 INK = (52, 36, 24)
 PENCIL = (74, 64, 56)
 WASH = (224, 205, 168)

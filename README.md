@@ -1,4 +1,4 @@
-# Wayfarer Map
+# Landsýn
 
 A painted world map that fills in as you travel.
 

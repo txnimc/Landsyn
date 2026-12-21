@@ -1,13 +1,13 @@
 """Draws the map's icons: white silhouettes on transparent, 64 px, drawn at 4x and scaled down for clean edges.
 
-python dev/art/icons.py  (writes src/main/resources/assets/wayfarer_map/textures/gui/icons/*.png)
+python dev/art/icons.py  (writes src/main/resources/assets/landsyn/textures/gui/icons/*.png)
 """
 import math
 import os
 from PIL import Image, ImageDraw
 
 S = 256
-OUT = os.path.join(os.path.dirname(__file__), "..", "..", "src", "main", "resources", "assets", "wayfarer_map", "textures", "gui", "icons")
+OUT = os.path.join(os.path.dirname(__file__), "..", "..", "src", "main", "resources", "assets", "landsyn", "textures", "gui", "icons")
 W = (255, 255, 255, 255)
 CLEAR = (0, 0, 0, 0)
 
@@ -246,7 +246,7 @@ def bar_pins():
                     img.putpixel((x, y), W if c == "#" else (30, 20, 14, 255))
         img.save(os.path.join(assets, "textures/gui/sprites/hud/locator_bar_dot", "pin_" + name + ".png"))
         with open(os.path.join(assets, "waypoint_style", "pin_" + name + ".json"), "w", newline="\n") as f:
-            f.write('{\n  "sprites": ["wayfarer_map:pin_' + name + '"]\n}\n')
+            f.write('{\n  "sprites": ["landsyn:pin_' + name + '"]\n}\n')
 
 
 if __name__ == "__main__":

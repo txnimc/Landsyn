@@ -8,7 +8,7 @@ java map_server_ready
 cmd execute as @p positioned 608 100 -240 run spreadplayers 608 -240 0 6 false @s
 wait 400
 java height_speed
-press key.wayfarer_map.open
+press key.landsyn.open
 wait 12
 shot up_a
 wait 5

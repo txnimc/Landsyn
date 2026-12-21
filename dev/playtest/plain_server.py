@@ -37,8 +37,8 @@ def main():
         rest.remove("--again")
     else:
         shutil.rmtree(folder / "world", ignore_errors=True)
-        shutil.copytree(run / "saves/playtest", folder / "world", ignore=shutil.ignore_patterns("session.lock", "wayfarer_map"))
-        shutil.rmtree(run / "wayfarer_map", ignore_errors=True)
+        shutil.copytree(run / "saves/playtest", folder / "world", ignore=shutil.ignore_patterns("session.lock", "landsyn"))
+        shutil.rmtree(run / "landsyn", ignore_errors=True)
     shutil.copy(run / "eula.txt", folder)
     port = 25599
     (folder / "server.properties").write_text(f"online-mode=false\nserver-port={port}\nserver-ip=127.0.0.1\nlevel-name=world\nview-distance=10\nspawn-protection=0\n")

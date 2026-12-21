@@ -133,15 +133,15 @@ close
 wait 40
 
 java perf_start dive
-press key.wayfarer_map.open
+press key.landsyn.open
 wait 120
 java close_map
 wait 120
-press key.wayfarer_map.open
+press key.landsyn.open
 wait 120
 java close_map
 wait 120
-press key.wayfarer_map.open
+press key.landsyn.open
 wait 120
 java close_map
 wait 120

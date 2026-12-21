@@ -7,13 +7,13 @@
   "authors": ["${author}"],
   "contact": { "homepage": "${homepage}" },
   "license": "${license}",
-  "icon": "assets/wayfarer_map/icon.png",
+  "icon": "assets/landsyn/icon.png",
   "environment": "*",
   "entrypoints": {
-    "main": ["ol1v3.wayfarermap.platform.fabric.FabricEntry"],
-    "client": ["ol1v3.wayfarermap.platform.fabric.FabricClientEntry"]
+    "main": ["ol1v3.landsyn.platform.fabric.FabricEntry"],
+    "client": ["ol1v3.landsyn.platform.fabric.FabricClientEntry"]
   },
-  "mixins": ["wayfarer_map.mixins.json"],
+  "mixins": ["landsyn.mixins.json"],
   "depends": {
     "fabricloader": ">=${fabric_loader}",
     "fabric-api": "*",

@@ -1,0 +1,8 @@
+# The saves of Wayfarer Map (the old name) copied over: run on a copy of a world that has a wayfarer_map folder, with
+# an old config and map key (see dev/playtest/migrate.py).
+hud off
+wait 100
+java migrated 1000
+java map_key_is key.keyboard.n
+java reveal_radius 77
+java map_server_ready
