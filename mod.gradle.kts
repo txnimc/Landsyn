@@ -117,3 +117,14 @@ if (t.loader == "forge" && providers.gradleProperty("shader.mods").orNull == "tr
         "modRuntimeOnly"("maven.modrinth:oculus:1.20.1-1.8.0")
     }
 }
+
+// gradle.properties is read as Latin-1: a name with letters outside ASCII must be written there as \u escapes
+// (mod.name=Lands\u00fdn), or the metadata gets it twice encoded ("LandsÃ½n"). This stops such a build.
+tasks.named("processResources") {
+    doLast {
+        val bad = outputs.files.asFileTree.matching {
+            include("fabric.mod.json", "META-INF/mods.toml", "META-INF/neoforge.mods.toml", "pack.mcmeta")
+        }.filter { it.readText(Charsets.UTF_8).contains(Regex("[\u00C2\u00C3][\u0080-\u00BF]")) }
+        if (!bad.isEmpty) throw GradleException("twice-encoded text in ${bad.files.map { it.name }}: write non-ASCII letters in gradle.properties as \\u escapes")
+    }
+}
