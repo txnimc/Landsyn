@@ -9,7 +9,7 @@
 - The map's handwriting has accented letters: ý, þ, ð, æ, ø, ß, å and more than a hundred others.
 - Pin and place names on the map, and in a saved picture of it, are set in EB Garamond, a printer's serif to go with the parchment (SIL Open Font License, included).
 - Before 1.21.6, where there is no locator bar, a compass in your hand points to the pin you follow.
-- Now also for Minecraft 26.1.2 and 1.21.1, on Fabric and NeoForge.
+- Now also for Minecraft 26.1.2 and 1.21.1 on Fabric and NeoForge, and 1.20.1 on Fabric and Forge.
 
 ## 0.8.0
 
