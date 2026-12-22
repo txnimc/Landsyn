@@ -5,9 +5,11 @@ hud off
 cmd time set 6000
 cmd weather clear
 [>=1.21.11] cmd gamerule advance_time false
+java respawn
+wait 40
 cmd gamemode creative @a
 java map_server_ready
-cmd tp @a -320 230 -192
+cmd execute in minecraft:overworld run tp @a -320 230 -192
 wait 22
 cmd tp @a -224 230 -192
 wait 22

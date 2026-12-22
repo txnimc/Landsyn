@@ -128,3 +128,6 @@ tasks.named("processResources") {
         if (!bad.isEmpty) throw GradleException("twice-encoded text in ${bad.files.map { it.name }}: write non-ASCII letters in gradle.properties as \\u escapes")
     }
 }
+
+// the GPL text the LGPL in LICENSE builds on goes in every jar beside it
+tasks.named("jar", Jar::class.java).configure { from(rootProject.file("COPYING")) }

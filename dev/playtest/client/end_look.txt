@@ -3,7 +3,9 @@
 
 hud off
 cmd time set 18000
-cmd gamemode creative @a
+java respawn
+wait 40
+cmd gamemode spectator @a
 java map_server_ready
 cmd execute in minecraft:the_end run tp @a 40 100 30
 wait 80

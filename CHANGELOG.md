@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+- First release
+- Painted world map on M that fills in as you explore, with 3D relief when zoomed in
+- Pins, handwritten notes, ink drawing and a shared map with friends
+- Nether and End maps, rumours from treasure maps, waypoint import from Xaero's and JourneyMap
+- Works on servers without the mod
+
 ## 0.9.0
 
 - The mod is now called Landsýn (id `landsyn`). Maps, pins, notes, ink, settings and the map key from Wayfarer Map are copied over the first time; the old files are left as they were.

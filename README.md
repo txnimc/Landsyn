@@ -21,3 +21,7 @@ Needs JDK 25 for Gradle (other JDKs are downloaded as needed).
 ./gradlew dist          # all jars into dist/
 ./gradlew :26.4.1-fabric:runClient
 ```
+
+## Licence
+
+Landsýn is licensed under the GNU LGPL version 3 only (`LICENSE`, with the GPL it builds on in `COPYING`). The bundled EB Garamond font keeps its own SIL Open Font License.

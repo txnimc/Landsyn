@@ -1,5 +1,6 @@
 package ol1v3.landsyn.playtest;
 
+import net.minecraft.resources.Identifier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.level.ServerPlayer;
 import ol1v3.comparator.api.CheckSet;
@@ -339,20 +340,39 @@ public final class Checks implements CheckSet {
             return ol1v3.comparator.api.Checks.result(there == p[1].equals("yes"), p[0] + " on the map: " + there);
         });
 
-        //? if >=26.1 {
+        // a player saved dead (a test that ended over the void) comes back to life before the next script goes on
+        ol1v3.comparator.api.Checks.register("respawn", () -> {
+            var player = Minecraft.getInstance().player;
+            boolean dead = player.isDeadOrDying();
+            if (dead) {
+                player.respawn();
+                Minecraft.getInstance().gui.setScreen(null);
+            }
+            return ol1v3.comparator.api.Checks.result(true, dead ? "was dead, respawned" : "alive");
+        });
+
         // java go_to_structure <id>: the player flies to the nearest one in their dimension (for screenshots of its sketch)
         ol1v3.comparator.api.Checks.registerWithArgument("go_to_structure", arg -> {
             var server = Minecraft.getInstance().getSingleplayerServer();
             var found = new java.util.concurrent.CompletableFuture<String>();
             server.execute(() -> {
                 ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+                var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.STRUCTURE, Identifier.parse(arg.trim()));
+                //? if >=26.1 {
                 var level = player.level();
-                var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.STRUCTURE, net.minecraft.resources.Identifier.parse(arg.trim()));
                 var holder = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE).getOrThrow(key);
+                //?} else {
+                /*var level = player.serverLevel();
+                var holder = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE).getHolderOrThrow(key);
+                *///?}
                 var near = level.getChunkSource().getGenerator().findNearestMapStructure(level, net.minecraft.core.HolderSet.direct(holder), player.blockPosition(), 100, false);
                 if (near == null) { found.complete(null); return; }
                 var at = near.getFirst();
+                //? if >=26.1 {
                 player.teleportTo(level, at.getX() + 0.5, 140, at.getZ() + 0.5, java.util.Set.of(), player.getYRot(), player.getXRot(), true);
+                //?} else {
+                /*player.teleportTo(level, at.getX() + 0.5, 140, at.getZ() + 0.5, player.getYRot(), player.getXRot());
+                *///?}
                 found.complete(at.getX() + " " + at.getZ());
             });
             try {
@@ -362,7 +382,6 @@ public final class Checks implements CheckSet {
                 return ol1v3.comparator.api.Checks.result(false, e.toString());
             }
         });
-        //?}
 
         // a finished trade with a wandering trader tells of a place (check with map_rumours)
         ol1v3.comparator.api.Checks.register("trade", () -> {
