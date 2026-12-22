@@ -339,6 +339,7 @@ public final class Checks implements CheckSet {
             return ol1v3.comparator.api.Checks.result(there == p[1].equals("yes"), p[0] + " on the map: " + there);
         });
 
+        //? if >=26.1 {
         // java go_to_structure <id>: the player flies to the nearest one in their dimension (for screenshots of its sketch)
         ol1v3.comparator.api.Checks.registerWithArgument("go_to_structure", arg -> {
             var server = Minecraft.getInstance().getSingleplayerServer();
@@ -361,6 +362,7 @@ public final class Checks implements CheckSet {
                 return ol1v3.comparator.api.Checks.result(false, e.toString());
             }
         });
+        //?}
 
         // a finished trade with a wandering trader tells of a place (check with map_rumours)
         ol1v3.comparator.api.Checks.register("trade", () -> {
