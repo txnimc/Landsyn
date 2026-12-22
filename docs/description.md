@@ -16,10 +16,10 @@ Zoom in and the land stands up off the page, with hills, cliffs and forests risi
 
 [INSERT IMAGE OF THE MAP ZOOMED IN ON HILLS OR MOUNTAINS WITH TREES, THE RELIEF STANDING UP]
 
-Villages and ruins you visit are drawn in ink, treasure maps turn into rumours of what lies beyond, and the map darkens at night and turns stormy when the weather does. Mark your home and every cave you meant to come back to with pins, write notes in your own handwriting, or draw roads and borders in ink.
+Villages and ruins you visit are drawn in ink, treasure maps turn into rumours of what lies beyond, and the map darkens at night and turns stormy when the weather does. Mark your home and every cave you meant to come back to with pins, write notes by hand, or draw roads and borders in ink.
 
 [INSERT IMAGE OF A WELL EXPLORED AREA ZOOMED OUT, WITH PINS, A HANDWRITTEN NOTE, INK LINES AND A SKETCHED VILLAGE]
 
-Play with friends and see their arrows on your map, point out a spot for everyone to see, or share what you've charted at a cartography table. The Nether gets a map of its own, one for each layer of its caverns, and your waypoints from Xaero's World Map or JourneyMap can come along.
+Play with friends and see their arrows on your map, point out a spot for everyone to see, or share what you've charted at a cartography table. The Nether gets a map of its own, one for each layer of its caverns, and your waypoints from Xaero's Minimap or JourneyMap can come along.
 
-It also works on servers without the mod, keeping your map for you on your own computer.
+Playing on a server that doesn't have Landsýn? Your map still fills in as you explore, kept on your own computer.
