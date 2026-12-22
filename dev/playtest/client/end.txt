@@ -1,0 +1,158 @@
+# The End: the main island, the void around it, outer islands with an End city, the dive, teleporting over the void, a death.
+
+hud off
+cmd time set 18000
+cmd gamemode spectator @a
+java map_server_ready
+cmd execute in minecraft:the_end run tp @a 0 100 0
+wait 80
+cmd gamemode creative @a
+cmd execute as @a run attribute @s gravity base set 0
+wait 10
+cmd execute in minecraft:the_end run tp @a -180 100 -180
+wait 30
+cmd execute in minecraft:the_end run tp @a -90 100 -180
+wait 30
+cmd execute in minecraft:the_end run tp @a 0 100 -180
+wait 30
+cmd execute in minecraft:the_end run tp @a 90 100 -180
+wait 30
+cmd execute in minecraft:the_end run tp @a 180 100 -180
+wait 30
+cmd execute in minecraft:the_end run tp @a -180 100 -90
+wait 30
+cmd execute in minecraft:the_end run tp @a -90 100 -90
+wait 30
+cmd execute in minecraft:the_end run tp @a 0 100 -90
+wait 30
+cmd execute in minecraft:the_end run tp @a 90 100 -90
+wait 30
+cmd execute in minecraft:the_end run tp @a 180 100 -90
+wait 30
+cmd execute in minecraft:the_end run tp @a -180 100 0
+wait 30
+cmd execute in minecraft:the_end run tp @a -90 100 0
+wait 30
+cmd execute in minecraft:the_end run tp @a 0 100 0
+wait 30
+cmd execute in minecraft:the_end run tp @a 90 100 0
+wait 30
+cmd execute in minecraft:the_end run tp @a 180 100 0
+wait 30
+cmd execute in minecraft:the_end run tp @a -180 100 90
+wait 30
+cmd execute in minecraft:the_end run tp @a -90 100 90
+wait 30
+cmd execute in minecraft:the_end run tp @a 0 100 90
+wait 30
+cmd execute in minecraft:the_end run tp @a 90 100 90
+wait 30
+cmd execute in minecraft:the_end run tp @a 180 100 90
+wait 30
+cmd execute in minecraft:the_end run tp @a -180 100 180
+wait 30
+cmd execute in minecraft:the_end run tp @a -90 100 180
+wait 30
+cmd execute in minecraft:the_end run tp @a 0 100 180
+wait 30
+cmd execute in minecraft:the_end run tp @a 90 100 180
+wait 30
+cmd execute in minecraft:the_end run tp @a 180 100 180
+wait 30
+java map_has_chunks 150
+cmd execute in minecraft:the_end run tp @a 1100 120 0
+wait 80
+java go_to_structure minecraft:end_city
+wait 100
+cmd execute as @a at @s run tp @s ~80 ~ ~0
+wait 35
+cmd execute as @a at @s run tp @s ~0 ~ ~80
+wait 35
+cmd execute as @a at @s run tp @s ~-80 ~ ~0
+wait 35
+cmd execute as @a at @s run tp @s ~-80 ~ ~0
+wait 35
+cmd execute as @a at @s run tp @s ~0 ~ ~-80
+wait 35
+cmd execute as @a at @s run tp @s ~0 ~ ~-80
+wait 35
+cmd execute as @a at @s run tp @s ~80 ~ ~0
+wait 35
+cmd execute as @a at @s run tp @s ~80 ~ ~0
+wait 35
+cmd execute as @a at @s run tp @s ~80 ~ ~0
+wait 35
+cmd execute as @a at @s run tp @s ~0 ~ ~80
+wait 35
+cmd execute as @a at @s run tp @s ~0 ~ ~80
+wait 35
+cmd execute as @a at @s run tp @s ~0 ~ ~80
+wait 35
+cmd execute as @a at @s run tp @s ~-80 ~ ~0
+wait 35
+cmd execute as @a at @s run tp @s ~-80 ~ ~0
+wait 35
+cmd execute as @a at @s run tp @s ~-80 ~ ~0
+wait 35
+cmd execute as @a at @s run tp @s ~-80 ~ ~0
+wait 35
+cmd execute as @a at @s run tp @s ~160 ~ ~-80
+wait 40
+java map_marker structure yes
+java map_here 0.4
+wait 80
+shot end_city_near
+java map_here 1.2
+wait 80
+shot outer_islands
+java map_here 3
+wait 80
+shot outer_far
+java close_map
+wait 10
+cmd execute in minecraft:the_end run tp @a 60 100 60
+wait 60
+java open_map 0 0 1.4
+wait 80
+shot main_island
+java open_map 0 0 0.5
+wait 80
+shot main_island_near
+java open_map 140 40 0.25
+wait 80
+shot island_edge_close
+java open_map 0 0 6
+wait 80
+shot whole_end
+java close_map
+wait 10
+# over the void: no teleport
+cmd execute as @a run attribute @s gravity base reset
+cmd execute in minecraft:the_end run tp @a 20 90 20
+wait 100
+java standing_near 20 20
+java open_map 0 -500 1
+wait 40
+java teleport_click
+wait 60
+java standing_near 20 20
+# onto the island: teleports
+java open_map -60 30 0.5
+wait 40
+java teleport_click
+wait 60
+java standing_near -60 30 40 90
+# a death on the island
+cmd gamerule immediate_respawn true
+cmd gamemode survival @a
+cmd kill @a
+wait 80
+cmd gamemode creative @a
+cmd execute in minecraft:the_end run tp @a 0 110 0
+wait 60
+java map_here 0.6
+wait 60
+shot death_marker
+java close_map
+cmd execute in minecraft:overworld run tp @a 0 120 0
+wait 20

@@ -374,6 +374,8 @@ public final class ServerMaps {
         int y;
         if (Layers.count(level) == 1) {
             y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) + 1;
+            // nothing there to stand on (the void between the End's islands): no teleport
+            if (y <= level.getMinY() + 1) return;
         } else {
             y = Integer.MIN_VALUE;
             int from = Math.min(layer, Layers.MOST - 1);

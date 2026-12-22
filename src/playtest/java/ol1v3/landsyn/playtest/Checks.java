@@ -339,6 +339,29 @@ public final class Checks implements CheckSet {
             return ol1v3.comparator.api.Checks.result(there == p[1].equals("yes"), p[0] + " on the map: " + there);
         });
 
+        // java go_to_structure <id>: the player flies to the nearest one in their dimension (for screenshots of its sketch)
+        ol1v3.comparator.api.Checks.registerWithArgument("go_to_structure", arg -> {
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            var found = new java.util.concurrent.CompletableFuture<String>();
+            server.execute(() -> {
+                ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+                var level = player.level();
+                var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.STRUCTURE, net.minecraft.resources.Identifier.parse(arg.trim()));
+                var holder = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE).getOrThrow(key);
+                var near = level.getChunkSource().getGenerator().findNearestMapStructure(level, net.minecraft.core.HolderSet.direct(holder), player.blockPosition(), 100, false);
+                if (near == null) { found.complete(null); return; }
+                var at = near.getFirst();
+                player.teleportTo(level, at.getX() + 0.5, 140, at.getZ() + 0.5, java.util.Set.of(), player.getYRot(), player.getXRot(), true);
+                found.complete(at.getX() + " " + at.getZ());
+            });
+            try {
+                String where = found.get(60, java.util.concurrent.TimeUnit.SECONDS);
+                return ol1v3.comparator.api.Checks.result(where != null, arg.trim() + " at " + where);
+            } catch (Exception e) {
+                return ol1v3.comparator.api.Checks.result(false, e.toString());
+            }
+        });
+
         // a finished trade with a wandering trader tells of a place (check with map_rumours)
         ol1v3.comparator.api.Checks.register("trade", () -> {
             var server = Minecraft.getInstance().getSingleplayerServer();
