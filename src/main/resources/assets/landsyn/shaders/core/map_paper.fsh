@@ -24,7 +24,7 @@ layout(location = 0) out vec4 fragColor;
 // Sampler2: the tiling noise (r, g soft clouds, b ridges, a grain). Sampler0 and 1 are unused here.
 void main() {
     vec2 w = worldUv * 256.0;
-    vec3 color = parchment(Sampler2, w, corner, scorched);
+    vec3 color = parchment(Sampler2, w, corner, mod(scorched, 2.0));
     color = moodLight(color, mood, gl_FragCoord.xy / ScreenSize, GameTime);
     fragColor = vec4(color, vertexColor.a) * ColorModulator;
 }

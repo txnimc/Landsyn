@@ -135,6 +135,8 @@ public final class MapExport {
                     float reveal = smooth((edge - 0.40f) / 0.18f);
                     float pencil = Math.max((mask >> 8 & 255) / 255f * 0.7f, (mask & 255) / 255f * ((x + size - z) % 8 < 3 ? 0.5f : 0)) * (1 - reveal);
                     int paint = result.paint()[x + z * size] & 0xFFFFFF;
+                    // over the void, still stars (on the map they drift)
+                    if ((mask >>> 24) < 128) paint = star(snapshot.rx() * size + x, snapshot.rz() * size + z, paint);
                     tile.setRGB(x, z, reveal >= pencil ? Math.round(reveal * 255) << 24 | paint : Math.round(pencil * 255) << 24 | 0x453A33);
                 }
             }
@@ -168,6 +170,17 @@ public final class MapExport {
         g.drawImage(texture(textures, Sketches.sketch("compass")), 40, 40, 150, 150, null);
         g.dispose();
         ImageIO.write(image, "png", file);
+    }
+
+    private static int star(int wx, int wz, int paint) {
+        int cx = Math.floorDiv(wx, 5), cz = Math.floorDiv(wz, 5);
+        float there = Noise.rand(cx, cz, 183);
+        if (there < 0.82f) return paint;
+        float sx = cx * 5 + 1 + 3 * Noise.rand(cx, cz, 184), sz = cz * 5 + 1 + 3 * Noise.rand(cx, cz, 185);
+        float d = (float) Math.hypot(wx + 0.5 - sx, wz + 0.5 - sz);
+        float lit = Math.max(0, 1 - d / 1.3f) * (0.4f + (there - 0.82f) * 3f);
+        int r = paint >> 16 & 255, g = paint >> 8 & 255, b = paint & 255;
+        return (int) (r + (219 - r) * lit) << 16 | (int) (g + (214 - g) * lit) << 8 | (int) (b + (242 - b) * lit);
     }
 
     private static void stamp(Graphics2D g, Map<Identifier, BufferedImage> textures, Identifier id, double x, double y, double size) {

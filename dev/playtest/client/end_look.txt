@@ -1,0 +1,71 @@
+# The End's own look, on a world end.txt mapped (older maps must read the void as void): the main island, pins, ink and
+# a gateway over the void, outer islands with an End city, the saved picture.
+
+hud off
+cmd time set 18000
+cmd gamemode creative @a
+java map_server_ready
+cmd execute in minecraft:the_end run tp @a 40 100 30
+wait 80
+java open_map 0 0 1.4
+wait 80
+shot look_main
+cmd execute in minecraft:the_end run tp @a 0 100 0
+wait 40
+cmd execute in minecraft:the_end run tp @a 130 100 -50
+wait 40
+cmd execute in minecraft:the_end run setblock 130 66 -50 minecraft:end_gateway
+cmd execute in minecraft:the_end run tp @a 300 100 -50
+wait 40
+cmd execute in minecraft:the_end run tp @a 130 100 -50
+wait 60
+cmd execute in minecraft:the_end run tp @a 60 100 0
+wait 40
+java add_test_markers
+wait 20
+java open_map 30 -20 1.0
+wait 80
+shot look_pins
+java open_map 0 0 0.45
+wait 80
+shot look_near
+java open_map 135 -30 0.22
+wait 80
+shot look_edge
+java open_map -140 30 1.0
+wait 40
+java ink_draw
+wait 40
+shot look_ink
+java close_map
+wait 10
+java open_map 0 0 5
+wait 80
+shot look_whole
+java close_map
+cmd execute in minecraft:the_end run tp @a 1000 120 -500
+wait 60
+java go_to_structure minecraft:end_city
+wait 80
+cmd execute as @a at @s run tp @s ~60 ~ ~
+wait 40
+cmd execute as @a at @s run tp @s ~-120 ~ ~
+wait 40
+cmd execute as @a at @s run tp @s ~60 ~ ~60
+wait 40
+cmd execute as @a at @s run tp @s ~ ~ ~-120
+wait 40
+cmd execute as @a at @s run tp @s ~ ~ ~60
+wait 20
+java map_here 1.2
+wait 80
+shot look_outer
+java map_here 0.4
+wait 80
+shot look_city
+java close_map
+java map_export
+wait 200
+java map_exported
+cmd execute in minecraft:overworld run tp @a 0 120 0
+wait 20

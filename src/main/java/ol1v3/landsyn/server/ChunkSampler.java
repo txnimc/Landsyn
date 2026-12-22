@@ -44,7 +44,10 @@ public final class ChunkSampler {
                 BlockState surface = chunk.getBlockState(pos);
                 int code;
                 int depth = 0;
-                if (surface.is(BlockTags.LEAVES)) {
+                if (worldTop < minY) {
+                    // nothing at all down to the bottom of the world: the void
+                    code = ChunkSummary.SURFACE_VOID;
+                } else if (surface.is(BlockTags.LEAVES)) {
                     code = ChunkSummary.SURFACE_CANOPY;
                 } else if (surface.is(Blocks.SNOW) || surface.is(Blocks.POWDER_SNOW)) {
                     code = ChunkSummary.SURFACE_SNOW;

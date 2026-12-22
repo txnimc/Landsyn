@@ -1,6 +1,6 @@
 """Draws the map's ink sketches: structures, sea creatures, the compass rose. Original line art, drawn by this script.
 
-python dev/art/sketches.py [preview.png]
+python dev/art/sketches.py [preview.png] [--only name,name]
 
 Writes textures/gui/sketches/<name>.png (dark ink on a soft wash of parchment, so it reads over dark woods) and
 <name>_rough.png (shaky pencil, for rumours), 128 px, drawn at 4x on a 100 by 100 grid.
@@ -392,16 +392,59 @@ def point(p, a, length, half):
     p.dark([(50, 52), tip, r])
 
 
+def end_portal(p):
+    # the exit portal: a round basin on its rock, the pillar in the middle with its four torches, stars in the pool
+    ground(p, 86, 10, 90)
+    p.smooth = True
+    p.shape([(12, 66), (20, 58), (50, 54), (80, 58), (88, 66), (80, 76), (50, 80), (20, 76)], 1.8)
+    p.smooth = True
+    p.dark([(22, 66), (30, 61), (50, 59), (70, 61), (78, 66), (70, 71), (50, 73), (30, 71)])
+    p.smooth = False
+    p.stroke([(12, 66), (12, 72), (20, 81), (50, 85), (80, 81), (88, 72), (88, 66)], 1.6)
+    p.hatch(64, 76, 86, 84, 4, 1)
+    p.shape([(45, 64), (55, 64), (55, 22), (45, 22)], 1.6)
+    p.hatch(51, 24, 55, 62, 2, 0)
+    for x, y in ((41, 36), (59, 36)):
+        p.stroke([(x, y), (x, y - 7)], 1.3)
+        p.stroke([(x - 1.5, y - 9), (x, y - 12), (x + 1.5, y - 9)], 1.0)
+    for x, y in ((32, 65), (64, 63), (44, 69)):
+        p.stroke([(x - 2, y), (x + 2, y)], 0.8)
+        p.stroke([(x, y - 2), (x, y + 2)], 0.8)
+
+
+def end_gateway(p):
+    # a gateway: a block of dark stone hanging in the air, a beam of light up through it
+    p.shape([(36, 52), (64, 52), (64, 74), (36, 74)], 1.8)
+    p.shape([(36, 52), (46, 44), (74, 44), (64, 52)], 1.6)
+    p.shape([(64, 52), (74, 44), (74, 66), (64, 74)], 1.6)
+    p.hatch(65, 50, 73, 70, 3, 0)
+    p.dark([(45, 58), (55, 58), (55, 68), (45, 68)])
+    for x in (47, 50, 53):
+        p.stroke([(x, 50), (x + 0.5, 8)], 0.9)
+    for a in (-60, -30, 0, 30, 60, 180):
+        c, s_ = math.cos(math.radians(a - 90)), math.sin(math.radians(a - 90))
+        p.stroke([(50 + 10 * c, 30 + 10 * s_), (50 + 16 * c, 30 + 16 * s_)], 0.8)
+    p.stroke([(30, 88), (44, 86)], 1.0)
+    p.stroke([(56, 86), (70, 88)], 1.0)
+
+
 DRAWINGS = dict(village=village, temple=temple, jungle_temple=jungle_temple, monument=monument, ruin=ruin, portal=portal,
                 shipwreck=shipwreck, igloo=igloo, hut=hut, outpost=outpost, mansion=mansion, mine=mine, stronghold=stronghold,
                 city=city, chambers=chambers, end_city=end_city, serpent=serpent, whale=whale, kraken=kraken, compass=compass,
-                nether_portal=nether_portal, treasure=treasure)
+                nether_portal=nether_portal, treasure=treasure, end_portal=end_portal, end_gateway=end_gateway)
 NOT_ROUGH = {"serpent", "whale", "kraken", "compass"}
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     made = []
+    only = None
+    if "--only" in sys.argv:
+        k = sys.argv.index("--only")
+        only = set(sys.argv[k + 1].split(","))
+        del sys.argv[k:k + 2]
     for i, (name, draw) in enumerate(DRAWINGS.items()):
+        if only and name not in only:
+            continue
         for rough in (False, True):
             if rough and name in NOT_ROUGH:
                 continue

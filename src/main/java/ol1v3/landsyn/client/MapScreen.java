@@ -529,7 +529,7 @@ public class MapScreen extends Screen {
                 if (PinType.of(pin.type()) == PinType.FIRE && !pin.crossed())
                     mark(g, noises, pose, screenX(pin.x() + 0.5, pin.z() + 0.5), screenY(pin.x() + 0.5, pin.z() + 0.5), glow * 0.7f, glow * 0.7f, 2, pin.id() & 1023, color);
         }
-        if (mood.scorched() || view > 3 || mood.night() > 0.5f || mood.rain() > 0.5f) return;
+        if (mood.scorched() || mood.skyless() || view > 3 || mood.night() > 0.5f || mood.rain() > 0.5f) return;
         // a few birds, each flock circling its own patch of land
         int cell = 360;
         float time = seconds();

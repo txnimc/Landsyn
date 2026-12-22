@@ -214,6 +214,7 @@ public final class RegionCache {
                 }
                 r.paint.upload(result.paint());
                 r.mask.upload(result.mask());
+                if (result.hollow()) ClientMap.sawVoid();
                 r.heights = result.heights();
                 r.trees = result.trees();
                 r.top = 0;
@@ -253,7 +254,7 @@ public final class RegionCache {
                 result = RegionPainter.paint(snapshot);
             } catch (Throwable t) {
                 Landsyn.LOG.error("Could not paint map region {},{}", snapshot.rx(), snapshot.rz(), t);
-                result = new RegionPainter.Result(snapshot.rx(), snapshot.rz(), null, null, null, null);
+                result = new RegionPainter.Result(snapshot.rx(), snapshot.rz(), null, null, null, null, false);
             }
             JOBS.decrementAndGet();
             if (gen == generation) DONE.add(new Done(key, result));

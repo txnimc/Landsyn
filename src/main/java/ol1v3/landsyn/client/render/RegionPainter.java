@@ -54,7 +54,7 @@ public final class RegionPainter {
     public record Snapshot(int rx, int rz, int minY, int seaLevel, ChunkSummary[] chunks, BiomePalette[] palettes, int[] glimpses, int[] outskirts, float[] standing, boolean roofed) {
     }
 
-    public record Result(int rx, int rz, int[] paint, int[] mask, float[] heights, float[] trees) {
+    public record Result(int rx, int rz, int[] paint, int[] mask, float[] heights, float[] trees, boolean hollow) {
     }
 
     private final Snapshot s;
@@ -64,6 +64,9 @@ public final class RegionPainter {
     private final float[] cell = new float[5];
     /** Only under a roof: rock, ground further down, rock with a floor above or below it, and lava blurred wide. */
     private float[] rocks, fars, farRocks, shores;
+    /** Only where the region has void: how much of a spot is void, and the islands' shadow on it. */
+    private float[] voids, shadows;
+    private final boolean hollow;
 
     private RegionPainter(Snapshot snapshot) {
         this.s = snapshot;
@@ -72,6 +75,14 @@ public final class RegionPainter {
         this.filled = new ChunkSummary[GRID * GRID];
         this.filledPalettes = new BiomePalette[GRID * GRID];
         fillGaps();
+        this.hollow = anyVoid();
+    }
+
+    private boolean anyVoid() {
+        for (ChunkSummary c : s.chunks)
+            if (c != null)
+                for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) if (c.isVoid(i, j)) return true;
+        return false;
     }
 
     public static Result paint(Snapshot snapshot) {
@@ -189,6 +200,19 @@ public final class RegionPainter {
         return lerp(lerp(a, b, fx), lerp(c, d, fx), fz);
     }
 
+    private float voidCell(int cellX, int cellZ) {
+        ChunkSummary c = chunk(cellX >> 3, cellZ >> 3);
+        return c != null && c.isVoid(cellX & 7, cellZ & 7) ? 1 : 0;
+    }
+
+    /** 0 to 1: how much of this spot is void, smoothly between the 2 by 2 cells. */
+    private float voidAt(float wx, float wz) {
+        float gx = (wx - 1) / 2f, gz = (wz - 1) / 2f;
+        int x0 = (int) Math.floor(gx), z0 = (int) Math.floor(gz);
+        float fx = smooth(gx - x0), fz = smooth(gz - z0);
+        return lerp(lerp(voidCell(x0, z0), voidCell(x0 + 1, z0), fx), lerp(voidCell(x0, z0 + 1), voidCell(x0 + 1, z0 + 1), fx), fz);
+    }
+
     private static final int IS_ROCK = 0, IS_FAR = 1, IS_FAR_ROCK = 2;
 
     private float is(int what, int cellX, int cellZ) {
@@ -224,6 +248,7 @@ public final class RegionPainter {
     private Result run() {
         float[] heights = new float[FIELD * FIELD];
         float[] waters = new float[FIELD * FIELD];
+        if (hollow) voids = new float[FIELD * FIELD];
         if (s.roofed) {
             rocks = new float[FIELD * FIELD];
             fars = new float[FIELD * FIELD];
@@ -237,6 +262,7 @@ public final class RegionPainter {
                 float jx = (Noise.fbm(wx / 9f, wz / 9f, 91, 2) - 0.5f) * 3.2f;
                 float jz = (Noise.fbm(wx / 9f, wz / 9f, 92, 2) - 0.5f) * 3.2f;
                 waters[x + z * FIELD] = water(wx + jx, wz + jz);
+                if (hollow) voids[x + z * FIELD] = voidAt(wx + jx * 1.4f, wz + jz * 1.4f);
                 if (!s.roofed) continue;
                 rocks[x + z * FIELD] = amount(IS_ROCK, wx + jx, wz + jz);
                 fars[x + z * FIELD] = amount(IS_FAR, wx + jx, wz + jz);
@@ -248,6 +274,17 @@ public final class RegionPainter {
         // rounds off the staircase of diagonal shores; the 0.5 line stays where it was on straight ones
         blur(waters, FIELD, 1);
         blur(waters, FIELD, 1);
+        if (hollow) {
+            blur(voids, FIELD, 1);
+            blur(voids, FIELD, 1);
+            // the islands' shadow falls to the south-east, away from the light, soft
+            shadows = new float[FIELD * FIELD];
+            for (int z = 0; z < FIELD; z++)
+                for (int x = 0; x < FIELD; x++)
+                    shadows[x + z * FIELD] = 1 - voids[Math.max(0, x - SHADOW_X) + Math.max(0, z - SHADOW_Z) * FIELD];
+            blur(shadows, FIELD, 3);
+            blur(shadows, FIELD, 2);
+        }
         if (s.roofed) {
             for (float[] f : new float[][] {rocks, fars}) {
                 blur(f, FIELD, 1);
@@ -266,7 +303,7 @@ public final class RegionPainter {
             }
         }
         float[] explored = explored();
-        return new Result(s.rx, s.rz, paint, mask(explored), relief(heights, explored), trees());
+        return new Result(s.rx, s.rz, paint, mask(explored), relief(heights, explored), trees(), hollow);
     }
 
     private static float at(float[] field, int width, float x, float z) {
@@ -300,6 +337,12 @@ public final class RegionPainter {
         float bwx = wx + (Noise.fbm(wx / 40f, wz / 40f, 11, 2) - 0.5f) * 22f;
         float bwz = wz + (Noise.fbm(wx / 40f, wz / 40f, 12, 2) - 0.5f) * 22f;
         BiomePalette p = palette((int) Math.floor(bwx) >> 4, (int) Math.floor(bwz) >> 4);
+
+        if (hollow) {
+            float v = at(voids, FIELD, fx, fz);
+            if (v > 0.5f) return voidColor(wx, wz, fx, fz, v, p);
+            if (v > 0.08f) shade *= 1f - smoothstep(0.08f, 0.5f, v) * 0.15f;
+        }
 
         if (w > 0.5f) {
             int color = s.roofed ? lavaColor(wx, wz, at(shores, FIELD, fx, fz), w, far) : waterColor(wx, wz, w, p);
@@ -343,7 +386,42 @@ public final class RegionPainter {
         // brush texture
         float stroke = Noise.fbm(wx / 3f, wz / 7f, 31, 2);
         color = Colors.scale(color, 0.95f + stroke * 0.1f);
+        // the cut edge of an island, inked
+        if (hollow) color = Colors.mix(color, VOID_INK, smoothstep(0.2f, 0.5f, at(voids, FIELD, fx, fz)) * 0.8f);
         return color; // alpha 0: no water
+    }
+
+    // ---- the void ----
+
+    /** Where the islands' shadow comes from, in blocks back towards the light. */
+    private static final int SHADOW_X = 5, SHADOW_Z = 6;
+    private static final int NIGHT = 0x1c1a2c, NIGHT_LIGHT = 0x2c2842, VOID_INK = 0x14121c;
+
+    /** The dark below the islands: an inky night, the islands' shadows, and their undersides hanging into it (the shader and the saved picture add the stars). */
+    private int voidColor(float wx, float wz, float fx, float fz, float v, BiomePalette p) {
+        float wash = Noise.fbm(wx / 70f, wz / 70f, 181, 3);
+        float streak = Noise.fbm(wx / 9f, wz / 30f, 182, 2);
+        int color = Colors.mix(NIGHT, NIGHT_LIGHT, smoothstep(0.3f, 0.8f, wash) * 0.8f + (streak - 0.5f) * 0.25f);
+        color = Colors.mix(color, VOID_INK, at(shadows, FIELD, fx, fz) * 0.55f);
+        // the underside of an island to the north hangs down a few blocks: as if seen a little from the south
+        float deep = 3f + 3f * Noise.fbm(wx / 7f, 0, 186, 2);
+        float hang = 0;
+        for (int d = 1; d <= 6; d++) {
+            if (d > deep) break;
+            float land = 1 - at(voids, FIELD, fx, Math.max(0, fz - d));
+            if (land > 0.5f) {
+                hang = 1 - (d - 1) / deep;
+                break;
+            }
+        }
+        if (hang > 0) {
+            float strokes = Noise.fbm(wx / 1.6f, wz / 9f, 187, 2);
+            int rock = Colors.scale(Colors.mix(p.groundDark(), 0x5a5048, 0.45f), 0.42f + 0.28f * hang + (strokes - 0.5f) * 0.2f);
+            color = Colors.mix(color, rock, smoothstep(0f, 0.35f, hang));
+        }
+        // a dark line where the land is cut off
+        color = Colors.mix(color, VOID_INK, (1 - smoothstep(0.5f, 0.66f, v)) * 0.9f);
+        return color;
     }
 
     // ---- under a roof ----
@@ -451,6 +529,10 @@ public final class RegionPainter {
     }
 
     private int landColor(int code, float wx, float wz, float h, float slope, BiomePalette p) {
+        if (p.style() == Style.END) {
+            int end = endColor(code, wx, wz, p);
+            if (end >= 0) return end;
+        }
         switch (code) {
             case ChunkSummary.SURFACE_CANOPY:
                 return canopy(wx, wz, p, 1f);
@@ -503,6 +585,35 @@ public final class RegionPainter {
         if (code >= 36 && code <= 51) return terracotta(code, wx, wz);
         if (code >= 15 && code <= 33) return building(wx, wz);
         return Colors.mix(ground(wx, wz, p), Colors.mute(mapColor(code)), 0.5f);
+    }
+
+    /** End stone pitted and pale, chorus in violet tufts, purpur in tiles, obsidian dark; -1 for anything else. */
+    private int endColor(int code, float wx, float wz, BiomePalette p) {
+        switch (code) {
+            case 2: { // end stone
+                int color = Colors.mix(p.groundDark(), p.ground(), smoothstep(0.25f, 0.75f, Noise.fbm(wx / 16f, wz / 16f, 191, 3)));
+                Noise.cells(wx / 4.5f, wz / 4.5f, 192, cell);
+                // little pits, lit from the north-west
+                if (cell[0] < 0.22f && cell[2] > 0.55f) color = Colors.scale(color, cell[3] + cell[4] < 0 ? 0.82f : 0.9f);
+                float speck = Noise.rand((int) Math.floor(wx), (int) Math.floor(wz), 193);
+                if (speck > 0.94f) color = Colors.mix(color, 0xf0ecc8, 0.35f);
+                return color;
+            }
+            case 24: case 46: case 20: { // chorus
+                Noise.cells(wx / 2.6f, wz / 2.6f, 194, cell);
+                int color = Colors.mix(p.canopy(), p.canopyLight(), Math.clamp(0.5f - (cell[3] + cell[4]) * 0.8f, 0f, 1f));
+                return cell[0] > 0.62f ? Colors.mix(p.ground(), p.canopy(), 0.5f) : color;
+            }
+            case 16: { // purpur: a tiled roof
+                int tile = ((int) Math.floor(wx / 2f) + (int) Math.floor(wz / 2f)) & 1;
+                int color = Colors.mix(0x8a6a8e, 0xa98aa8, tile * 0.5f + Noise.value(wx / 2f, wz / 2f, 195) * 0.3f);
+                return ((int) Math.floor(wx) & 1) == 0 && ((int) Math.floor(wz) & 1) == 0 ? Colors.scale(color, 0.88f) : color;
+            }
+            case 29: // obsidian
+                return speckled(wx, wz, 0x2e2638, 0x1e1a26, 0x55476a);
+            default:
+                return -1;
+        }
     }
 
     private int ground(float wx, float wz, BiomePalette p) {
@@ -711,7 +822,13 @@ public final class RegionPainter {
                     line = Math.round(255 * coast * there);
                     hatch = Math.round(255 * shade * there);
                 }
-                out[x + z * MASK] = 0xFF000000 | v << 16 | line << 8 | hatch;
+                // alpha: 1 where there is ground, 0 over the void (the shader puts its stars there)
+                int solid = 255;
+                if (hollow) {
+                    float lx = x * MASK_STEP, lz = z * MASK_STEP;
+                    solid = Math.clamp(Math.round((1 - at(voids, FIELD, lx + BORDER - 0.5f, lz + BORDER - 0.5f)) * 255), 0, 255);
+                }
+                out[x + z * MASK] = solid << 24 | v << 16 | line << 8 | hatch;
             }
         }
         return out;

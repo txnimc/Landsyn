@@ -82,7 +82,42 @@ float pencil(vec2 w, vec4 mask) {
     return max(lines * 0.8, stripe * smoothstep(0.18, 0.7, mask.b) * 0.6) * (0.45 + grain * 0.75);
 }
 
+// One layer of stars, a star in some of the cells of {@code cell} blocks: dots of a pixel or two at any zoom, drifting two
+// cells per cycle of the time (so they never jump when it wraps), each breathing at its own pace. Thinned out where the
+// cells get too small to tell apart.
+uint starHash(uvec2 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
+    v ^= v >> 16u;
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
+    v ^= v >> 16u;
+    return v.x ^ v.y;
+}
+
+float stars(vec2 w, float cell, float px, float t, uint layer) {
+    vec2 p = w / cell + vec2(t * 2.0, -t * 1.0);
+    vec2 base = floor(p);
+    float lit = 0.0;
+    for (int dz = -1; dz <= 1; dz++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 c = base + vec2(dx, dz);
+            uint h = starHash(uvec2(ivec2(c)) + uvec2(layer * 7919u, layer * 104729u));
+            float there = float(h & 1023u) / 1023.0;
+            if (there < 0.78) continue;
+            vec2 at = c + vec2(float((h >> 10) & 255u), float((h >> 18) & 255u)) / 255.0 * 0.8 + 0.1;
+            float d = length(p - at) * cell;
+            float size = max(px * (0.8 + 1.2 * (there - 0.78) / 0.22), 0.12);
+            float breath = 0.65 + 0.35 * sin(t * 6.2831853 * float(40u + (h >> 26)) + float(h & 63u));
+            lit = max(lit, (1.0 - smoothstep(size * 0.5, size * 1.6, d)) * breath * (0.45 + (there - 0.78) * 2.5));
+        }
+    }
+    return lit * smoothstep(3.0, 7.0, cell / max(px, 0.0001));
+}
+
 void main() {
+    float roof = mod(scorched, 2.0), skyless = step(1.5, scorched);
     vec2 local = worldUv - floor(regionIndex + 0.5);
     vec2 w = worldUv * 256.0;
     float t = GameTime;
@@ -98,6 +133,8 @@ void main() {
     float lod = min(max(0.0, log2(max(max(narrow, wide * mix(1.0, 0.25, risen)), 0.001))), mix(8.0, 2.0, risen));
     vec4 mask = texture(Sampler1, (local * 127.0 + 0.5) / 128.0);
     float explored = mask.r;
+    // the mask's alpha is 1 where there is ground, 0 over the void
+    float hollow = shape == 0 ? 1.0 - smoothstep(0.35, 0.65, mask.a) : 0.0;
     vec4 paint;
     float cover = 1.0;
     if (shape == 0) {
@@ -135,7 +172,7 @@ void main() {
     float water = paint.a;
 
     // close up the brush shows: dabs and dry strokes finer than the painting itself
-    if (risen > 0.0 && shape == 0) {
+    if (risen > 0.0 && shape == 0 && hollow < 0.99) {
         vec2 b = vec2(w.x, w.y + elevation * 1.5);
         float dab = texture(Sampler2, b / 64.0).g - 0.5;
         float stroke = texture(Sampler2, vec2(b.x / 22.0 + b.y / 60.0, b.y / 78.0)).b - 0.5;
@@ -144,7 +181,7 @@ void main() {
     }
 
     // ---- water: slow, wispy lighter streaks drifting across ----
-    if (water > 0.01 && scorched > 0.5) {
+    if (water > 0.01 && roof > 0.5) {
         // lava: cracks of light wander through the crust, and the glow along the shore breathes
         vec2 slow = vec2(w.x / 130.0 + t * 2.0, w.y / 130.0 - t * 1.0);
         float bend = texture(Sampler2, w / 210.0 - vec2(t * 1.0, t * 2.0)).r - 0.5;
@@ -164,6 +201,15 @@ void main() {
         color = mix(color, lightWater, clamp(wave * 0.38 + sparkle * 0.08, 0.0, 0.55) * water);
     }
 
+    // ---- the void: faint stars drifting slowly through the dark, a few of them breathing ----
+    if (hollow > 0.01) {
+        // inked haze: slow wisps of a lighter violet
+        float haze = texture(Sampler2, w / 700.0 + vec2(t * 1.0, 0.0)).r * texture(Sampler2, w / 260.0 - vec2(0.0, t * 2.0)).g;
+        color = mix(color, vec3(0.30, 0.27, 0.42), smoothstep(0.25, 0.6, haze) * 0.25 * hollow);
+        float px = max(length(dFdx(w)), length(dFdy(w)));
+        color = mix(color, vec3(0.86, 0.84, 0.95), (stars(w, 7.0, px, t, 0u) + stars(w, 31.0, px, t, 1u) * 1.3) * hollow);
+    }
+
     // ---- clouds: a few soft white wisps, stretched along the wind, and their faint shadows ----
     vec2 wind = vec2(t * 4.0, t * 2.0);
     vec2 cw = w * vec2(1.0, 2.2);
@@ -171,26 +217,28 @@ void main() {
     float c2 = texture(Sampler2, cw / 380.0 + wind * 3.0 + vec2(0.31, 0.17)).g;
     // rain brings more of them, and darker ones
     float low = 0.62 - 0.20 * mood.y - 0.10 * mood.w;
-    float cloud = smoothstep(low, low + 0.24, c1) * smoothstep(0.35 - 0.2 * mood.y, 0.8, c2);
+    // none where there is no sky
+    float sky = 1.0 - skyless;
+    float cloud = smoothstep(low, low + 0.24, c1) * smoothstep(0.35 - 0.2 * mood.y, 0.8, c2) * sky;
     vec2 sw = (w + vec2(-30.0, -40.0)) * vec2(1.0, 2.2);
     float s1 = texture(Sampler2, sw / 1500.0 + wind).r;
     float s2 = texture(Sampler2, sw / 380.0 + wind * 3.0 + vec2(0.31, 0.17)).g;
-    float shadow = smoothstep(low, low + 0.24, s1) * smoothstep(0.35 - 0.2 * mood.y, 0.8, s2);
+    float shadow = smoothstep(low, low + 0.24, s1) * smoothstep(0.35 - 0.2 * mood.y, 0.8, s2) * sky;
     // close to the risen land you are under the clouds: their shadows stay, they themselves thin out
     color *= 1.0 - shadow * (0.12 + 0.14 * risen);
     vec3 cloudColor = mix(vec3(0.94, 0.93, 0.89), vec3(0.60, 0.61, 0.62), mood.y * 0.55 + mood.w * 0.3);
     // under a roof, thin smoke
-    cloudColor = mix(cloudColor, vec3(0.20, 0.15, 0.13), scorched);
+    cloudColor = mix(cloudColor, vec3(0.20, 0.15, 0.13), roof);
     color = mix(color, cloudColor, cloud * (0.42 + 0.16 * mood.y) * (1.0 - 0.75 * risen));
 
     // painted on paper: the paper's grain shows through
     float grain = texture(Sampler2, w / 96.0).a;
     color *= 0.94 + grain * 0.1;
 
-    color = mix(color, mix(vec3(0.36, 0.27, 0.18), vec3(0.10, 0.06, 0.04), scorched), rim * 0.55);
+    color = mix(color, mix(vec3(0.36, 0.27, 0.18), vec3(0.10, 0.06, 0.04), roof), rim * 0.55);
 
     // far land fades into the paper
-    color = mix(color, mix(vec3(0.80, 0.72, 0.58), vec3(0.33, 0.24, 0.19), scorched), smoothstep(0.72, 1.05, screen.y) * 0.55 * risen);
+    color = mix(color, mix(vec3(0.80, 0.72, 0.58), vec3(0.33, 0.24, 0.19), roof), smoothstep(0.72, 1.05, screen.y) * 0.55 * risen);
 
     // what lies under the painting: pencil marks, on bare hills where nobody has been
     vec3 under = vec3(0.27, 0.23, 0.20);
@@ -198,7 +246,7 @@ void main() {
     if (hill > 0.0) {
         // the shape says it already
         drawing *= 1.0 - 0.6 * hill;
-        vec3 sheet = parchment(Sampler2, w, screen, scorched);
+        vec3 sheet = parchment(Sampler2, w, screen, roof);
         // light from the north-west like the painted land, and thin strokes down the steep sides
         sheet *= clamp(1.0 - across.y * 0.62, 0.58, 1.18);
         float wobbly = texture(Sampler2, w / 40.0).r * 5.0;

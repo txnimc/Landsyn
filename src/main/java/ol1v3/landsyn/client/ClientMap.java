@@ -94,6 +94,22 @@ public final class ClientMap {
         return Math.max(own, 0);
     }
 
+    /** The dimension whose map was last found to have void in it. */
+    private static String hollow = "";
+
+    public static void sawVoid() {
+        hollow = dimension;
+    }
+
+    /**
+     * Islands over the void (the End, or any dimension whose map shows void): drawn flat, without clouds or birds. Islands
+     * risen in relief would stand on walls down to the bottom of the world.
+     */
+    public static boolean floating() {
+        var level = Minecraft.getInstance().level;
+        return level != null && !layered() && (hollow.equals(dimension) || level.dimension() == net.minecraft.world.level.Level.END);
+    }
+
     public static boolean layered() {
         var level = Minecraft.getInstance().level;
         return level != null && Layers.count(level) > 1;

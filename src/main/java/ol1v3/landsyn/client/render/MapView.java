@@ -43,8 +43,9 @@ public record MapView(float midX, float midY, double centerX, double centerZ, fl
 
     /** How far the land has risen on a map at rest. */
     public static float relief(float zoom) {
-        // under a roof the land lies flat: its floors and ledges stand up as a jumble
-        if (ol1v3.landsyn.client.ClientMap.layered()) return 0;
+        // under a roof the land lies flat: its floors and ledges stand up as a jumble; islands over the void too, which
+        // would stand on walls down to the bottom of the world
+        if (ol1v3.landsyn.client.ClientMap.layered() || ol1v3.landsyn.client.ClientMap.floating()) return 0;
         float t = Math.clamp((FLAT - zoom) / (FLAT - RISEN), 0f, 1f);
         return t * t * (3 - 2 * t);
     }

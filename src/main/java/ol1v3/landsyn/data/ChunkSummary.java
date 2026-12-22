@@ -32,6 +32,8 @@ public final class ChunkSummary {
     public static final int SURFACE_BUILDING = 104;
     /** Solid rock, where a map has several layers. */
     public static final int SURFACE_ROCK = 105;
+    /** Nothing at all down to the bottom of the world (the End's void). Older maps say so as colour 0 at the lowest height. */
+    public static final int SURFACE_VOID = 106;
     /** Added to a code where a map has layers: ground seen further down, or rock with a floor above or below it. */
     public static final int FAR = 0x80;
 
@@ -50,6 +52,12 @@ public final class ChunkSummary {
 
     public int surface(int i, int j) {
         return data[OFF_SURFACE + i + j * 8] & 0x7F;
+    }
+
+    /** Whether this cell of the 8 by 8 grid is void, also as maps from before {@link #SURFACE_VOID} wrote it. */
+    public boolean isVoid(int i, int j) {
+        int code = surface(i, j);
+        return code == SURFACE_VOID || code == 0 && height(i >> 1, j >> 1) == 0 && !far(i, j);
     }
 
     public boolean far(int i, int j) {

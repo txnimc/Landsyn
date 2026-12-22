@@ -76,7 +76,8 @@ public final class Dive {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.player.isSleeping() || mc.player.hurtTime > 0) return false;
         BlockPos eyes = BlockPos.containing(mc.player.getEyePosition());
-        return mc.level.dimensionType().hasSkyLight() && mc.level.canSeeSky(eyes) && !mc.player.isUnderWater();
+        // over the void the map lies flat, and the flight is made for risen land: the map fades in there
+        return mc.level.dimensionType().hasSkyLight() && !ClientMap.floating() && mc.level.canSeeSky(eyes) && !mc.player.isUnderWater();
     }
 
     public static void up(float zoom) {

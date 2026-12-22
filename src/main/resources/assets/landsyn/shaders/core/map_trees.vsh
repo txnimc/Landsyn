@@ -77,5 +77,6 @@ void main() {
     across = corners;
     kind = vec2(UV1);
     mood = vec4(MoodBits.x & 127, (MoodBits.x >> 7) & 127, MoodBits.y & 127, (MoodBits.y >> 7) & 127) / 127.0;
-    scorched = float((MoodBits.y >> 14) & 1);
+    // 0 or 1: under a roof; 2 more where there is no sky either
+    scorched = float((MoodBits.y >> 14) & 1) + 2.0 * float((MoodBits.y >> 15) & 1);
 }
