@@ -108,3 +108,12 @@ if (t.matches("<1.21.6")) {
         exclude("assets/landsyn/shaders/**")
     }
 }
+
+// Shader playtests (dev/playtest/shaders.py) on Forge 1.20.1 run with Embeddium and Oculus: -Pshader.mods=true. The other
+// loaders get Sodium and Iris as jars in run/mods.
+if (t.loader == "forge" && providers.gradleProperty("shader.mods").orNull == "true") {
+    dependencies {
+        "modRuntimeOnly"("maven.modrinth:embeddium:0.3.31+mc1.20.1")
+        "modRuntimeOnly"("maven.modrinth:oculus:1.20.1-1.8.0")
+    }
+}
